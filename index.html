@@ -97,6 +97,7 @@ canvas{touch-action:none;display:block;background:#fff;border-radius:14px;border
 .tpl{display:flex;gap:6px;margin-bottom:10px;overflow-x:auto}
 .tpl button{flex:none;font-size:14px;border-radius:999px}
 .tpl button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.tpl button.has::after{content:" ●";color:var(--acc)}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:30;padding:20px}
 .modal.on{display:flex}
 .modal>div{background:var(--card);border-radius:18px;padding:20px;max-width:420px;width:100%}
@@ -411,27 +412,34 @@ const TPL={
 };
 function guide(x,W,path){x.save();x.strokeStyle="#c9c2bc";x.lineWidth=W/220;x.setLineDash([W/60,W/90]);x.beginPath();path();x.stroke();x.restore()}
 const COLORS=["#1d1b1a","#c81e4b","#1f5fbf","#d98a00","#2a8a4a"];
-let dp=null,dTpl="頭・正面";
+let dp=null,dTpl="頭・正面",dStrokes={};
+function markTpl(){dStrokes[dTpl]=dp.strokes;$("dTpl").querySelectorAll("button").forEach(x=>x.classList.toggle("has",!!(dStrokes[x.dataset.t]||[]).length))}
 $("dTpl").innerHTML=Object.keys(TPL).map(k=>`<button aria-pressed="${k===dTpl}" data-t="${k}">${k}</button>`).join("");
 $("dColors").innerHTML=COLORS.map((c,i)=>`<button class="sw" style="background:${c}" data-c="${c}" aria-pressed="${i===0}" aria-label="色"></button>`).join("");
 function openDraw(){
   $("dSheet").classList.add("on");
   const cv=$("dCv");cv.style.height=Math.min(cv.parentElement.clientWidth-32,560)+"px";
-  if(!dp)dp=makePad(cv,{width:3});
-  dp.strokes=[];dp.erase=false;dp.bg=TPL[dTpl];
+  if(!dp)dp=makePad(cv,{width:3,onChange:()=>markTpl()});
+  dStrokes={};dp.strokes=[];dp.erase=false;$("dErase").classList.remove("k");dp.bg=TPL[dTpl];markTpl();
   requestAnimationFrame(()=>{cv.style.height=cv.getBoundingClientRect().width+"px";dp.size()});
 }
 $("vDraw").onclick=openDraw;
-$("dTpl").onclick=e=>{const b=e.target.closest("button");if(!b)return;dTpl=b.dataset.t;$("dTpl").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));dp.bg=TPL[dTpl];dp.redraw()};
+$("dTpl").onclick=e=>{const b=e.target.closest("button");if(!b||b.dataset.t===dTpl)return;dStrokes[dTpl]=dp.strokes;dTpl=b.dataset.t;dp.strokes=dStrokes[dTpl]||[];$("dTpl").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));dp.bg=TPL[dTpl];dp.redraw();markTpl()};
 $("dColors").onclick=e=>{const b=e.target.closest("button");if(!b)return;dp.color=b.dataset.c;dp.erase=false;$("dErase").classList.remove("k");$("dColors").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))};
 $("dThin").onclick=()=>{dp.width=2.5;toast("細いペン")};$("dThick").onclick=()=>{dp.width=7;toast("太いペン")};
 $("dErase").onclick=()=>{dp.erase=!dp.erase;$("dErase").classList.toggle("k",dp.erase)};
-$("dUndo").onclick=()=>dp.undo();$("dClear").onclick=()=>dp.clear();
+$("dUndo").onclick=()=>{dp.undo();markTpl()};$("dClear").onclick=()=>{dp.clear();markTpl()};
 $("dCancel").onclick=()=>$("dSheet").classList.remove("on");
-$("dSave").onclick=()=>{if(!dp.strokes.length){toast("まだ何も描かれていません");return}
-  const cv=$("dCv"),o=document.createElement("canvas"),S=800;o.width=o.height=S;o.getContext("2d").drawImage(cv,0,0,S,S);
-  let q=.8,d=o.toDataURL("image/jpeg",q);while(d.length>230000&&q>.3){q-=.1;d=o.toDataURL("image/jpeg",q)}
-  vImgs.push({data:d});drawVThumbs();$("dSheet").classList.remove("on")};
+$("dSave").onclick=()=>{dStrokes[dTpl]=dp.strokes;
+  const keys=Object.keys(TPL).filter(k=>(dStrokes[k]||[]).length);
+  if(!keys.length){toast("まだ何も描かれていません");return}
+  const cv=$("dCv"),cur=dTpl,S=800;
+  for(const k of keys){dp.bg=TPL[k];dp.strokes=dStrokes[k];dp.redraw();
+    const o=document.createElement("canvas");o.width=o.height=S;o.getContext("2d").drawImage(cv,0,0,S,S);
+    let q=.8,d=o.toDataURL("image/jpeg",q);while(d.length>230000&&q>.3){q-=.1;d=o.toDataURL("image/jpeg",q)}
+    vImgs.push({data:d})}
+  dp.bg=TPL[cur];dp.strokes=dStrokes[cur];dp.redraw();
+  drawVThumbs();$("dSheet").classList.remove("on");if(keys.length>1)toast(`図を${keys.length}枚追加しました`)};
 
 /* ---------- 声 ---------- */
 let dictTarget=null;
