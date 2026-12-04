@@ -13,6 +13,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="lib/maplibre-gl.css">
 <style>
 :root{--g:#2f7d5b;--g2:#e7f3ed;--ink:#1f2a25;--sub:#5c6b64;--line:#dfe5e2;--bg:#fff;--warn:#c0392b;
   --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
@@ -146,6 +147,8 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 </header>
 
 <div id="fab">
+  <button id="zoomIn" title="拡大">＋</button>
+  <button id="zoomOut" title="縮小">－</button>
   <button id="locate" title="現在地">◎</button>
   <button id="drawBtn" title="指で区間を書く">✍️</button>
   <button id="layerBtn" title="地図の種類">🗺️</button>
@@ -230,6 +233,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
       <div style="display:flex;gap:8px"><input id="setHeight" type="number" inputmode="numeric" min="100" max="220"><input id="setWeight" type="number" inputmode="numeric" min="20" max="200"></div>
       <label>地図の見え方</label>
       <select id="setBigmap"><option value="1">大きめ（文字が大きく、すっきり）</option><option value="0">標準（細かく表示）</option></select>
+      <div class="muted">※「地理院」「OpenStreetMap」の地図のときに効きます。地図の種類は右の🗺️で切り替え。</div>
       <label>歩く速さ（時間の計算に使います）</label>
       <select id="setSpeed">
         <option value="3.5">ゆっくり（時速3.5km）</option>
@@ -274,7 +278,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
       <p><b>電池の節約（省電力画面）</b><br>ブラウザの仕様で、画面をロックすると位置の取得が止まり案内・記録も止まります。そのため、ナビ・記録中は操作がないと自動で画面を真っ黒にする「省電力画面」になります（地図の描画も止まります）。音声案内と記録はそのまま続きます。ダブルタップで元に戻ります。画面の明るさを下げておくとさらに節約できます。</p>
       <p><b>注意</b><br>画面ロック中は案内・記録が止まるので、画面はロックせずポケット等に入れてください。画面を消して使いたい場合は「Google」ボタンでGoogleマップの徒歩ナビに切り替えられます。</p>
       <p class="muted">バージョン: <span class="appVersion"></span></p>
-      <p class="muted">地図: 国土地理院 地理院タイル / © OpenStreetMap contributors。経路: Valhalla (FOSSGIS)、OSRM。地名検索: Nominatim、国土地理院。</p>
+      <p class="muted">地図: OpenFreeMap / OpenMapTiles / 国土地理院 地理院タイル / © OpenStreetMap contributors。経路: Valhalla (FOSSGIS)、OSRM。地名検索: Nominatim、国土地理院。</p>
     </div>
   </div>
 </dialog>
@@ -285,8 +289,10 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 </dialog>
 
 <script src="lib/leaflet.js"></script>
-<script src="app.js?v=9"></script>
-<script src="log.js?v=9"></script>
-<script src="power.js?v=9"></script>
+<script src="lib/maplibre-gl.js"></script>
+<script src="lib/leaflet-maplibre-gl.js"></script>
+<script src="app.js?v=10"></script>
+<script src="log.js?v=10"></script>
+<script src="power.js?v=10"></script>
 </body>
 </html>

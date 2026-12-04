@@ -5,7 +5,7 @@ const OSRM = 'https://routing.openstreetmap.de/routed-foot';
 const COLORS = ['#2f7d5b', '#1e88e5', '#f57c00', '#8e24aa', '#c2185b', '#00897b'];
 const TILE_SAVED = 'sanpo-tiles-saved';
 
-const APP_VERSION = '12/04-9';
+const APP_VERSION = '12/04-10';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -23,16 +23,37 @@ const state = { from: null, to: null, routes: [], sel: 0, pick: null, me: null, 
 const view = JSON.parse(localStorage.getItem('sanpo.view') || 'null');
 const map = L.map('map', { zoomControl: false, attributionControl: true }).setView(view ? view.c : [35.6812, 139.7671], view ? view.z : 15);
 const gsiAttr = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a> | 経路 © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>';
+const HAS_GL = (() => { try { const c = document.createElement('canvas'); return !!(window.maplibregl && (c.getContext('webgl2') || c.getContext('webgl'))); } catch { return false; } })();
+const OFM_ATTR = '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>';
 const LAYERS = [
+  { name: '見やすい地図', vector: true, style: 'https://tiles.openfreemap.org/styles/liberty', ja: true, attr: OFM_ATTR },
+  { name: '見やすい地図（シンプル）', vector: true, style: 'https://tiles.openfreemap.org/styles/positron', ja: true, attr: OFM_ATTR },
   { name: '地理院 標準', url: 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', native: 18, attr: gsiAttr },
   { name: '地理院 淡色', url: 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', native: 18, attr: gsiAttr },
   { name: 'OpenStreetMap', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', native: 19, attr: '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors' },
 ];
 let tileLayer;
+// ベクトル地図の地名を日本語表記に統一（英語併記をやめて読みやすく）
+function jaLabels(gl) {
+  for (const ly of gl.getStyle().layers || []) {
+    if (ly.type !== 'symbol') continue;
+    const tf = gl.getLayoutProperty(ly.id, 'text-field');
+    if (tf && JSON.stringify(tf).includes('name')) gl.setLayoutProperty(ly.id, 'text-field', ['coalesce', ['get', 'name:ja'], ['get', 'name']]);
+  }
+}
 function setLayer(i) {
-  settings.layer = i % LAYERS.length; saveSettings();
+  settings.layer = ((i % LAYERS.length) + LAYERS.length) % LAYERS.length;
+  if (LAYERS[settings.layer].vector && !HAS_GL) settings.layer = LAYERS.findIndex(l => !l.vector);
+  saveSettings();
   if (tileLayer) map.removeLayer(tileLayer);
   const l = LAYERS[settings.layer];
+  if (l.vector) {
+    tileLayer = L.maplibreGL({ style: l.style, attribution: l.attr, localIdeographFontFamily: '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif' }).addTo(map);
+    const gl = tileLayer.getMaplibreMap();
+    if (l.ja) gl.on('style.load', () => { try { jaLabels(gl); } catch (e) { console.warn('jaLabels', e); } });
+    gl.on('error', e => console.warn('maplibre', e && e.error));
+    return;
+  }
   const big = settings.bigmap !== '0';
   tileLayer = L.tileLayer(l.url, big
     ? { maxZoom: 19, minZoom: 6, tileSize: 512, zoomOffset: -1, maxNativeZoom: l.native + 1, crossOrigin: true, attribution: l.attr, className: 'tiles-big' }
@@ -554,6 +575,8 @@ $('#sheetClose').onclick = () => { drawRef.clearLayers(); $('#sheet').hidden = t
 $('#go').onclick = search;
 $('#locate').onclick = async () => { try { const me = await getMe(); map.setView(me.ll, Math.max(map.getZoom(), 16)); } catch (e) { toast(e.message); } };
 $('#layerBtn').onclick = () => { setLayer(settings.layer + 1); toast('地図: ' + LAYERS[settings.layer].name); };
+$('#zoomIn').onclick = () => map.zoomIn();
+$('#zoomOut').onclick = () => map.zoomOut();
 $('#gmaps').onclick = () => {
   const r = state.routes[state.sel]; if (!r) return;
   const p = ll => `${ll[0].toFixed(6)},${ll[1].toFixed(6)}`;
@@ -931,9 +954,19 @@ function tileXY(lat, lng, z) {
   const r = lat * Math.PI / 180, y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n);
   return [x, y];
 }
-function tileURLs(coords) {
-  const l = LAYERS[settings.layer], set = new Set();
-  for (const z of [13, 14, 15, 16, 17, 18]) {
+async function vectorTemplate() {
+  const gl = tileLayer?.getMaplibreMap?.(); const src = gl?.getStyle?.()?.sources || {};
+  for (const k in src) {
+    const sv = src[k]; if (sv.type !== 'vector') continue;
+    if (sv.tiles) return { url: sv.tiles[0], native: sv.maxzoom || 14 };
+    if (sv.url) { const tj = await fetchJSON(sv.url); return { url: tj.tiles[0], native: tj.maxzoom || 14 }; }
+  }
+  return null;
+}
+function tileURLs(coords, l = LAYERS[settings.layer]) {
+  const set = new Set();
+  const zs = l.vector ? [10, 11, 12, 13, 14] : [13, 14, 15, 16, 17, 18];
+  for (const z of zs) {
     if (z > l.native) continue;
     const buf = z >= 17 ? 1 : z >= 15 ? 1 : 0;
     const step = 40075000 * Math.cos(coords[0][0] * Math.PI / 180) / 2 ** z / 2;
@@ -946,7 +979,9 @@ function tileURLs(coords) {
 }
 async function prefetchTiles(coords, { quiet = false } = {}) {
   if (!('caches' in window) || !navigator.onLine) return 0;
-  const urls = tileURLs(coords), cache = await caches.open(TILE_SAVED);
+  let layer = LAYERS[settings.layer];
+  if (layer.vector) { try { layer = { ...(await vectorTemplate()), vector: true }; } catch { layer = null; } if (!layer || !layer.url) return 0; }
+  const urls = tileURLs(coords, layer), cache = await caches.open(TILE_SAVED);
   let done = 0, got = 0;
   for (let i = 0; i < urls.length; i += 6) {
     await Promise.all(urls.slice(i, i + 6).map(async u => {

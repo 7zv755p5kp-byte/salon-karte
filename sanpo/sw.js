@@ -1,9 +1,9 @@
 /* 散歩マップ Service Worker: アプリ本体と地図タイルをキャッシュしてオフラインで使えるようにする */
-const SHELL = 'sanpo-shell-v9';
+const SHELL = 'sanpo-shell-v10';
 const AUTO = 'sanpo-tiles-auto';
 const FILES = ['./', 'index.html', 'app.js', 'log.js', 'power.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
-  'lib/leaflet.js', 'lib/leaflet.css', 'lib/images/marker-icon.png', 'lib/images/marker-icon-2x.png', 'lib/images/marker-shadow.png', 'lib/images/layers.png', 'lib/images/layers-2x.png'];
-const TILE_HOSTS = ['cyberjapandata.gsi.go.jp', 'tile.openstreetmap.org'];
+  'lib/leaflet.js', 'lib/leaflet.css', 'lib/maplibre-gl.js', 'lib/maplibre-gl.css', 'lib/leaflet-maplibre-gl.js', 'lib/images/marker-icon.png', 'lib/images/marker-icon-2x.png', 'lib/images/marker-shadow.png', 'lib/images/layers.png', 'lib/images/layers-2x.png'];
+const TILE_HOSTS = ['cyberjapandata.gsi.go.jp', 'tile.openstreetmap.org', 'tiles.openfreemap.org'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -23,6 +23,17 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // 地図のスタイル・タイル情報(JSON)は更新されるのでネット優先、オフライン時はキャッシュ
+  if (TILE_HOSTS.includes(url.hostname) && !/\.(pbf|png|jpe?g|webp|mvt)$/.test(url.pathname)) {
+    e.respondWith((async () => {
+      try {
+        const res = await fetch(req);
+        if (res.ok) { const c = await caches.open(AUTO); c.put(req.url, res.clone()); }
+        return res;
+      } catch (err) { return (await caches.match(req.url)) || new Response('', { status: 504 }); }
+    })());
+    return;
+  }
   if (TILE_HOSTS.includes(url.hostname)) {
     // 地図タイル: キャッシュ優先、なければ取得して自動キャッシュへ
     e.respondWith((async () => {
