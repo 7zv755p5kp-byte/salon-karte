@@ -116,6 +116,11 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 .logt th{text-align:left;color:var(--sub);font-weight:400;white-space:nowrap;padding:3px 10px 3px 0;vertical-align:top}
 .logt td{padding:3px 0}
 .saved.log{cursor:pointer}
+#pocket{position:fixed;inset:0;z-index:5000;background:#000;color:#555;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:20px;touch-action:none;user-select:none;-webkit-user-select:none}
+#pkDist{font-size:44px;font-weight:800}
+#pkIns{font-size:22px;margin-top:6px}
+#pkSub{font-size:15px;margin-top:18px;color:#444}
+.pk-hint{position:absolute;bottom:calc(24px + var(--sb));font-size:12px;color:#333}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -168,6 +173,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     <button id="navRepeat">🔊 もう一度</button>
     <button id="navFollow" class="on">追従</button>
     <button id="navMute">消音</button>
+    <button class="pocketBtn">🌙 省電力</button>
     <button id="navStop" class="danger">終了</button>
   </div>
 </section>
@@ -179,7 +185,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     <div><b id="recSteps">0</b><span>歩数</span></div>
     <div><b id="recKcal">0</b><span>kcal</span></div>
   </div>
-  <button id="recStop" class="primary" style="width:100%">⏹ 記録を終了して保存</button>
+  <div style="display:flex;gap:6px"><button class="pocketBtn" style="flex:1">🌙 省電力</button><button id="recStop" class="primary" style="flex:2">⏹ 記録を終了して保存</button></div>
 </section>
 
 <section id="logPanel" class="panel" hidden>
@@ -227,6 +233,8 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
       <select id="setPeriodic"><option value="0">しない</option><option value="3">3分ごと</option><option value="5">5分ごと</option><option value="10">10分ごと</option></select>
       <label>ルートを外れたとき</label>
       <select id="setReroute"><option value="1">自動で新しいルートを探す（通信時）</option><option value="0">お知らせのみ</option></select>
+      <label>省電力画面（ナビ・記録中に画面を真っ黒にする）</label>
+      <select id="setPocket"><option value="0">自動ではしない（🌙ボタンで切替）</option><option value="15">操作がなければ15秒後</option><option value="30">操作がなければ30秒後</option><option value="60">操作がなければ1分後</option></select>
       <label>声のテスト</label>
       <button id="testVoice">🔊 テスト再生</button>
       <label>オフライン地図</label>
@@ -241,7 +249,8 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
       <p><b>音声ナビ</b><br>「音声ナビ開始」で、曲がり角や注意点（階段・横断歩道・大通りに出る所など）の10〜20m手前で声で案内します（設定で変更可）。ルートを外れると知らせ、通信できれば自動で引き直します。案内中は画面が自動で消えないようにしています。</p>
       <p><b>歩いた記録</b><br>音声ナビで歩くと、実際に通った道・出発/到着の時刻と地点名・歩数・消費カロリー・天気が自動で記録されます。ナビなしで歩くときは右の⏺で記録開始。☰メニューの「歩いた記録」で一覧を見られ、タップするとその日の道が地図に出ます。歩数は対応端末では加速度センサーで数え、使えない場合は身長と距離から推定します。</p>
       <p><b>オフライン</b><br>「保存」したルートはその周辺の地図も端末に保存され、電波がなくても地図表示・音声ナビができます（地名検索・新しいルート検索には通信が必要です）。ホーム画面に追加するとアプリのように使えます。</p>
-      <p><b>注意</b><br>iPhoneなどではブラウザが裏に回る・画面をロックすると位置の取得が止まり案内も止まります。画面はつけたままポケット等に入れてください。画面を消して使いたい場合は「Google」ボタンでGoogleマップの徒歩ナビに切り替えられます。</p>
+      <p><b>電池の節約（省電力画面）</b><br>ブラウザの仕様で、画面をロックすると位置の取得が止まり案内・記録も止まります。そのため、ナビ・記録中は操作がないと自動で画面を真っ黒にする「省電力画面」になります（地図の描画も止まります）。音声案内と記録はそのまま続きます。ダブルタップで元に戻ります。画面の明るさを下げておくとさらに節約できます。</p>
+      <p><b>注意</b><br>画面ロック中は案内・記録が止まるので、画面はロックせずポケット等に入れてください。画面を消して使いたい場合は「Google」ボタンでGoogleマップの徒歩ナビに切り替えられます。</p>
       <p class="muted">地図: 国土地理院 地理院タイル / © OpenStreetMap contributors。経路: Valhalla (FOSSGIS)、OSRM。地名検索: Nominatim、国土地理院。</p>
     </div>
   </div>
@@ -255,5 +264,6 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 <script src="lib/leaflet.js"></script>
 <script src="app.js"></script>
 <script src="log.js"></script>
+<script src="power.js"></script>
 </body>
 </html>

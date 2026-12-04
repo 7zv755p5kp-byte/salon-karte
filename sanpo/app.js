@@ -708,7 +708,7 @@ function project(nav, ll) {
 }
 function navUpdate(ll, acc) {
   const nav = state.nav; if (!nav || nav.arrived) return;
-  if (nav.follow) map.setView(ll, Math.max(map.getZoom(), 17), { animate: true });
+  if (nav.follow && !pocket.on) map.setView(ll, Math.max(map.getZoom(), 17), { animate: true });
   if (acc > 80) { $('#navThen').textContent = `GPSの精度が低いです（±${Math.round(acc)}m）`; return; }
   const pr = project(nav, ll);
   const offTh = Math.max(35, Math.min(acc, 60) * 1.2);
