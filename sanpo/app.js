@@ -11,7 +11,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------- 設定 ---------- */
-const settings = Object.assign({ speed: '4.2', span: '10', rate: '1', periodic: '5', reroute: '1', layer: 0 },
+const settings = Object.assign({ speed: '4.2', span: '10', rate: '1', periodic: '5', reroute: '1', lead: '20', early: '0', layer: 0 },
   JSON.parse(localStorage.getItem('sanpo.settings') || '{}'));
 const saveSettings = () => localStorage.setItem('sanpo.settings', JSON.stringify(settings));
 
@@ -338,14 +338,29 @@ function analyzeEdges(edges) {
   if (a.tot) for (const k of ['main', 'ped', 'res', 'mid', 'lit', 'unpaved']) a[k] /= a.tot;
   return a;
 }
+/* 歩行者向けの注意点（階段・横断歩道・大通りに出る など） */
+const CAUTION = { steps: '階段があります。足元に注意してください', pedestrian_crossing: '横断歩道を渡ります。車に注意してください', crossing: '横断歩道を渡ります。車に注意してください', elevator: 'エレベーターがあります', escalator: 'エスカレーターがあります' };
+function findCautions(edges, n) {
+  const out = []; let prev = null;
+  edges.forEach(e => {
+    const idx = e.begin_shape_index; if (idx == null || idx >= n) { prev = e; return; }
+    let text = CAUTION[e.use];
+    const isMain = MAIN_RC.includes(e.road_class) && !PED_USE.includes(e.use);
+    const wasMain = prev && MAIN_RC.includes(prev.road_class) && !PED_USE.includes(prev.use);
+    if (!text && isMain && prev && !wasMain) text = '交通量の多い大通りに出ます。車に注意してください';
+    if (text && !(prev && prev.use === e.use && CAUTION[e.use])) out.push({ idx, text });
+    prev = e;
+  });
+  return out;
+}
 async function enrich(route) {
   const enc = encodePolyline(route.coords);
   try {
     const r = await valhalla('trace_attributes', {
       encoded_polyline: enc, shape_format: 'polyline6', costing: 'pedestrian', shape_match: 'map_snap',
-      filters: { attributes: ['edge.road_class', 'edge.use', 'edge.length', 'edge.lit', 'edge.surface'], action: 'include' },
+      filters: { attributes: ['edge.road_class', 'edge.use', 'edge.length', 'edge.lit', 'edge.surface', 'edge.begin_shape_index'], action: 'include' },
     });
-    if (r.edges?.length) route.attrs = analyzeEdges(r.edges);
+    if (r.edges?.length) { route.attrs = analyzeEdges(r.edges); route.cautions = findCautions(r.edges, route.coords.length); }
   } catch (e) { console.warn('attrs', e); }
   try {
     const h = await valhalla('height', { encoded_polyline: enc, shape_format: 'polyline6', range: true, resample_distance: 30 });
@@ -475,7 +490,7 @@ function pointInfo(r, ll, latlng) {
 /* 道順（区間ごとの距離・時間） */
 function showSteps(r) {
   const cum = cumDist(r.coords), total = cum[cum.length - 1] || 1, k = r.time / total;
-  const pts = r.steps.filter(x => x.kind !== 'straight' || x === r.steps[0]).map(x => ({ ...x, along: cum[Math.min(x.idx, cum.length - 1)] }));
+  const pts = buildNavSteps(r, cum).filter(x => x.kind !== 'straight' || x.kind === 'start').map(x => ({ ...x, text: x.kind === 'caution' ? '⚠️ ' + x.text : x.text + (x.notes?.length ? '（⚠️ ' + x.notes.join('・') + '）' : '') }));
   if (pts[pts.length - 1]?.kind !== 'arrive') pts.push({ kind: 'arrive', text: '目的地に到着', along: total });
   let html = `<p style="margin:0 0 8px"><b>${fmtDist(r.distance)}・徒歩${fmtMin(r.time)}</b>（今出ると${clock(r.time)}着）</p><table style="width:100%;border-collapse:collapse;font-size:14px">`;
   pts.forEach((x, i) => {
@@ -617,9 +632,10 @@ function speak(text, { save = true } = {}) {
   setTimeout(() => speechSynthesis.speak(u), 60);
 }
 const vibrate = p => { try { navigator.vibrate && navigator.vibrate(p); } catch { } };
-function phrase(st) {
+function phrase(st) { return phraseBase(st) + (st.notes?.length ? '。' + st.notes.join('。') : ''); }
+function phraseBase(st) {
   if (st.kind === 'arrive') return `目的地に到着します${st.dir ? `。目的地は${st.dir}側です` : ''}`;
-  if (st.kind === 'special') return st.text;
+  if (st.kind === 'special' || st.kind === 'caution') return st.text;
   if (st.kind === 'turn') {
     const d = st.dir;
     const base = d === 'Uターン' ? 'Uターンです' : d.startsWith('ロータリー') ? st.text : /寄り/.test(d) ? `${d}に進みます` : /やや|大きく/.test(d) ? `${d}方向です` : `${d}に曲がります`;
@@ -638,9 +654,21 @@ async function keepAwake(on) {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.nav) keepAwake(true); });
 
+function buildNavSteps(route, cum) {
+  const at = i => cum[Math.min(i, cum.length - 1)];
+  const steps = route.steps.map(s => ({ ...s, along: at(s.idx) }));
+  for (const c of route.cautions || []) {
+    const along = at(c.idx);
+    const near = steps.find(s => (s.kind === 'turn' || s.kind === 'special' || s.kind === 'arrive') && Math.abs(s.along - along) < 15);
+    if (near) { if (!(near.notes || []).includes(c.text)) (near.notes = near.notes || []).push(c.text); continue; }
+    if (steps.some(s => s.kind === 'caution' && s.text === c.text && Math.abs(s.along - along) < 25)) continue;
+    steps.push({ kind: 'caution', text: c.text, along, idx: c.idx });
+  }
+  return steps.sort((a, b) => a.along - b.along);
+}
 function prepareNav(route) {
   const cum = cumDist(route.coords);
-  const steps = route.steps.map(s => ({ ...s, along: cum[Math.min(s.idx, cum.length - 1)] }));
+  const steps = buildNavSteps(route, cum);
   return { route, cum, steps, total: cum[cum.length - 1], idx: 0, ann: {}, off: false, offCount: 0, offSpoke: 0, lastPeriodic: Date.now(), lastReroute: 0, follow: true, arrived: false, along: 0 };
 }
 async function startNav(route) {
@@ -652,7 +680,7 @@ async function startNav(route) {
   L.polyline(route.coords, { color: route.color || COLORS[0], weight: 8 }).addTo(routeLayer);
   keepAwake(true);
   const first = state.nav.steps.find(s => s.kind !== 'start' && s.kind !== 'straight');
-  speak(`音声案内を開始します。目的地まで${voiceDist(route.distance)}、約${Math.round(route.time / 60)}分です。` + (first ? `${voiceDist(first.along)}先、${phrase(first)}` : ''));
+  speak(`音声案内を開始します。目的地まで${voiceDist(route.distance)}、約${Math.round(route.time / 60)}分です。` + (first ? (first.along <= +settings.lead + 5 ? `${voiceDist(first.along)}先、${phrase(first)}` : `しばらく道なりです。曲がり角や注意点の手前でお知らせします`) : ''));
   updateNavUI(null, route.distance);
   try { const me = await getMe(); map.setView(me.ll, 17); navUpdate(me.ll, me.acc); }
   catch { map.fitBounds(L.latLngBounds(route.coords)); toast('現在地を取得中です…'); }
@@ -699,24 +727,28 @@ function navUpdate(ll, acc) {
   if (remain < 18) { arrive(); return; }
   // GPSの間隔が粗く曲がり角を通り過ぎた場合も、直後なら案内する
   nav.steps.forEach((x, j) => {
-    if (x.kind === 'turn' && x.along <= s + 6 && x.along > s - 30 && !(nav.ann[j] || {}).near) {
+    if ((x.kind === 'turn' || x.kind === 'caution' || x.kind === 'special') && x.along <= s + 3 && x.along > s - 30 && !(nav.ann[j] || {}).near) {
       (nav.ann[j] = nav.ann[j] || {}).near = true; vibrate([200, 100, 200]); speak(phrase(x));
     }
   });
-  const k = nav.steps.findIndex(st => st.along > s + 6 && st.kind !== 'start' && st.kind !== 'straight');
+  const k = nav.steps.findIndex(st => st.along > s + 3 && st.kind !== 'start' && st.kind !== 'straight');
   const st = nav.steps[k];
   if (st) {
     const d = st.along - s, a = nav.ann[k] || (nav.ann[k] = {});
     const prevAlong = k > 0 ? nav.steps[k - 1].along : 0;
-    if (!a.far && d <= 110 && d > 40 && st.along - prevAlong > 90 && st.kind !== 'arrive') {
+    const lead = +settings.lead;
+    // 予告（設定でオンのときだけ・約50m手前）
+    if (settings.early === '1' && !a.far && d <= 55 && d > lead + 15 && st.along - prevAlong > 80 && st.kind === 'turn') {
       a.far = true; speak(`${voiceDist(d)}先、${phrase(st)}`);
     }
-    if (!a.near && d <= 22) {
+    // 本案内：10〜20m手前
+    if (!a.near && d <= lead) {
       a.near = true; vibrate([200, 100, 200]);
       const nx = nav.steps.slice(k + 1).find(x => x.kind !== 'straight');
-      let t = st.kind === 'arrive' ? phrase(st) : `まもなく、${phrase(st)}`;
+      const dd = Math.max(5, Math.round(d / 5) * 5);
+      let t = st.kind === 'arrive' ? phrase(st) : d < 7 ? `まもなく、${phrase(st)}` : `${dd}メートル先、${phrase(st)}`;
       if (nx && nx.along - st.along > 200 && st.kind !== 'arrive') t += `。その先、${voiceDist(nx.along - st.along)}道なりです`;
-      else if (nx && nx.along - st.along <= 60 && nx.kind !== 'arrive') t += `。すぐ先、${phrase(nx)}`;
+      else if (nx && nx.along - st.along <= 40 && nx.kind !== 'arrive') { t += `。続いて${voiceDist(nx.along - st.along)}先、${phraseBase(nx)}`; }
       speak(t);
     }
   }
@@ -767,8 +799,9 @@ async function reroute(ll) {
     L.polyline(nr.coords, { color: nr.color || COLORS[0], weight: 8 }).addTo(routeLayer);
     $('#navTop').classList.remove('off');
     const first = state.nav.steps.find(s => s.kind !== 'start' && s.kind !== 'straight');
-    speak(`新しいルートです。残り${voiceDist(nr.distance)}。` + (first ? `${voiceDist(first.along)}先、${phrase(first)}` : ''));
+    speak(`新しいルートです。残り${voiceDist(nr.distance)}。` + (first && first.along <= +settings.lead + 5 ? `${voiceDist(first.along)}先、${phrase(first)}` : 'しばらく道なりです'));
     prefetchTiles(nr.coords, { quiet: true });
+    enrich(nr).then(() => { if (state.nav && state.nav.route === nr) { state.nav.steps = buildNavSteps(nr, state.nav.cum); state.nav.ann = {}; } });
   } catch (e) { console.warn('reroute', e); speak('新しいルートを取得できませんでした。地図で確認してください'); }
 }
 $('#stepsBtn').onclick = () => { const r = state.routes[state.sel]; if (r) showSteps(r); };
@@ -829,7 +862,7 @@ $('#saveRoute').onclick = async () => {
   const name = prompt('ルートの名前', def); if (name === null) return;
   const a = loadSaved();
   a.unshift({ id: Date.now(), name: name || def, date: new Date().toISOString(), from: state.from, to: state.to,
-    route: { coords: r.coords.map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]), steps: r.steps, distance: r.distance, time: r.time, tag: r.tag, desc: r.desc, attrs: r.attrs, climb: r.climb, variant: r.variant, color: r.color } });
+    route: { coords: r.coords.map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]), steps: r.steps, cautions: r.cautions, distance: r.distance, time: r.time, tag: r.tag, desc: r.desc, attrs: r.attrs, climb: r.climb, variant: r.variant, color: r.color } });
   try { storeSaved(a); } catch { toast('保存容量がいっぱいです。古いルートを削除してください'); return; }
   const n = await prefetchTiles(r.coords);
   toast(`保存しました（地図 ${n}枚をオフライン用に保存）`, 3500);
@@ -867,10 +900,10 @@ $$('[data-tab]').forEach(b => b.onclick = () => {
   $$('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
   $$('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab);
 });
-[['setSpeed', 'speed'], ['setSpan', 'span'], ['setRate', 'rate'], ['setPeriodic', 'periodic'], ['setReroute', 'reroute']].forEach(([id, k]) => {
+[['setLead', 'lead'], ['setEarly', 'early'], ['setSpeed', 'speed'], ['setSpan', 'span'], ['setRate', 'rate'], ['setPeriodic', 'periodic'], ['setReroute', 'reroute']].forEach(([id, k]) => {
   const el = $('#' + id); el.value = settings[k]; el.onchange = () => { settings[k] = el.value; saveSettings(); };
 });
-$('#testVoice').onclick = () => speak('100メートル先、右に曲がります', { save: false });
+$('#testVoice').onclick = () => speak(`${settings.lead}メートル先、右に曲がります。横断歩道を渡ります。車に注意してください`, { save: false });
 async function cacheInfo() {
   const el = $('#cacheInfo');
   try {

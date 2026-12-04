@@ -188,6 +188,10 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
         <option value="10">最短＋10分以内</option>
         <option value="15">最短＋15分以内</option>
       </select>
+      <label>曲がり角・注意点の案内タイミング</label>
+      <select id="setLead"><option value="10">10m手前</option><option value="15">15m手前</option><option value="20">20m手前</option></select>
+      <label>早めの予告（約50m手前）</label>
+      <select id="setEarly"><option value="0">しない（10〜20m手前だけ）</option><option value="1">する</option></select>
       <label>声の速さ</label>
       <select id="setRate"><option value="0.85">ゆっくり</option><option value="1">ふつう</option><option value="1.15">はやめ</option></select>
       <label>残り距離の定期案内</label>
@@ -205,7 +209,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
       <p><b>地図で指定</b><br>「地図」ボタンを押してから地図をタップ。地図を長押しでも出発地／目的地を選べます。</p>
       <p><b>指で書く</b><br>✍️を押して、歩きたい道を指でなぞると、その道に沿ったルート（手書きルート）と、同じ始点・終点の別ルートを出します。</p>
       <p><b>ルート候補</b><br>最短から指定の時間差以内のルートを、「歩きやすい（遊歩道・歩行者道が多い）」「大通り（幹線道路沿い・明るくわかりやすい）」「静かな住宅街」「坂が少ない」などの説明つきで並べます。色の帯は道の種類の割合です。</p>
-      <p><b>音声ナビ</b><br>「音声ナビ開始」で曲がり角の手前と曲がる地点で声で案内します。ルートを外れると知らせ、通信できれば自動で引き直します。案内中は画面が自動で消えないようにしています。</p>
+      <p><b>音声ナビ</b><br>「音声ナビ開始」で、曲がり角や注意点（階段・横断歩道・大通りに出る所など）の10〜20m手前で声で案内します（設定で変更可）。ルートを外れると知らせ、通信できれば自動で引き直します。案内中は画面が自動で消えないようにしています。</p>
       <p><b>オフライン</b><br>「保存」したルートはその周辺の地図も端末に保存され、電波がなくても地図表示・音声ナビができます（地名検索・新しいルート検索には通信が必要です）。ホーム画面に追加するとアプリのように使えます。</p>
       <p><b>注意</b><br>iPhoneなどではブラウザが裏に回る・画面をロックすると位置の取得が止まり案内も止まります。画面はつけたままポケット等に入れてください。画面を消して使いたい場合は「Google」ボタンでGoogleマップの徒歩ナビに切り替えられます。</p>
       <p class="muted">地図: 国土地理院 地理院タイル / © OpenStreetMap contributors。経路: Valhalla (FOSSGIS)、OSRM。地名検索: Nominatim、国土地理院。</p>
