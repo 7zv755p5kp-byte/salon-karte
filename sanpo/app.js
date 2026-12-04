@@ -607,8 +607,8 @@ $('#drawGo').onclick = async () => {
 const ov = $('#drawOverlay');
 const evLL = e => { const r = map.getContainer().getBoundingClientRect(); const ll = map.containerPointToLatLng([e.clientX - r.left, e.clientY - r.top]); return [ll.lat, ll.lng]; };
 ov.addEventListener('pointerdown', e => {
-  if (!e.isPrimary || drawing) return;
-  drawing = true; ov.setPointerCapture(e.pointerId);
+  if (!e.isPrimary) return;
+  drawing = true; try { ov.setPointerCapture(e.pointerId); } catch { }
   strokes.push([evLL(e)]); drawRefresh();
 });
 ov.addEventListener('pointermove', e => {
@@ -623,27 +623,40 @@ const drawEnd = e => {
 };
 ov.addEventListener('pointerup', drawEnd);
 ov.addEventListener('pointercancel', drawEnd);
+ov.addEventListener('lostpointercapture', drawEnd);
+// なぞった線を最後までカバーしているか（途中で切れていないか）
+function coversDrawing(route, pts) {
+  const c = route.coords, end = pts[pts.length - 1];
+  if (hav(c[0], pts[0]) > 80 || hav(c[c.length - 1], end) > 80) return false;
+  const smp = resample(pts, 40);
+  return smp.filter(p => distToLine(p, c) < 60).length / smp.length >= .8;
+}
 async function routeFromDrawing(pts) {
   if (!navigator.onLine) { toast('オフラインでは手書きルートを作れません'); return; }
   busy(true, 'なぞった道に合わせています…');
-  const shape = resample(pts, 25).slice(0, 200);
+  const len = cumDist(pts).pop();
+  const shape = resample(pts, Math.max(25, len / 400));
   let route = null;
+  // 1) なぞった線を道に合わせる（マップマッチング）
   try {
     const r = await valhalla('trace_route', {
       shape: shape.map(p => ({ lat: p[0], lon: p[1] })), costing: 'pedestrian', shape_match: 'map_snap',
       costing_options: { pedestrian: baseOpts() }, directions_options: dirOpts,
+      trace_options: { search_radius: 40, breakage_distance: 3000 },
     });
     route = tripToRoute(r.trip, 'drawn');
-  } catch (e) {
-    console.warn('trace_route', e);
-    try { // 経由地方式で代替
-      const via = resample(shape, Math.max(80, cumDist(shape).pop() / 12));
+    if (!coversDrawing(route, pts)) { console.warn('trace_route: 途中までしか合わない'); route = null; }
+  } catch (e) { console.warn('trace_route', e); }
+  // 2) 合わなければ、なぞった線に沿って経由地を細かく置いてルートを作る
+  if (!route) {
+    try {
+      const via = resample(pts, Math.max(70, len / 38));
       const r = await valhalla('route', {
         locations: via.map((p, i) => ({ lat: p[0], lon: p[1], type: i === 0 || i === via.length - 1 ? 'break' : 'through' })),
         costing: 'pedestrian', costing_options: { pedestrian: baseOpts() }, directions_options: dirOpts,
       });
       route = tripToRoute(r.trip, 'drawn');
-    } catch (e2) { busy(false); toast('なぞった道からルートを作れませんでした'); return; }
+    } catch (e2) { console.warn('via route', e2); busy(false); toast('なぞった道からルートを作れませんでした。道の上をなぞってみてください', 4000); return; }
   }
   route.drawn = true;
   setPoint('from', { name: '手書きの始点', ll: route.coords[0] });

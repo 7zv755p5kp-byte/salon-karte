@@ -1,5 +1,5 @@
 /* 散歩マップ Service Worker: アプリ本体と地図タイルをキャッシュしてオフラインで使えるようにする */
-const SHELL = 'sanpo-shell-v6';
+const SHELL = 'sanpo-shell-v7';
 const AUTO = 'sanpo-tiles-auto';
 const FILES = ['./', 'index.html', 'app.js', 'log.js', 'power.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'lib/leaflet.js', 'lib/leaflet.css', 'lib/images/marker-icon.png', 'lib/images/marker-icon-2x.png', 'lib/images/marker-shadow.png', 'lib/images/layers.png', 'lib/images/layers-2x.png'];
