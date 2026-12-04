@@ -7,6 +7,7 @@ const VALHALLA = 'https://valhalla1.openstreetmap.de';
 
 /* ---------- 設定・保存 ---------- */
 const settings = Object.assign({ key: '', weight: '60', height: '165' }, JSON.parse(localStorage.getItem('wl.settings') || '{}'));
+const mapKey = () => settings.key || window.WL_MAP_KEY || '';
 const saveSettings = () => localStorage.setItem('wl.settings', JSON.stringify(settings));
 const loadLogs = () => JSON.parse(localStorage.getItem('wl.logs') || '[]');
 const storeLogs = a => localStorage.setItem('wl.logs', JSON.stringify(a));
@@ -109,12 +110,12 @@ function showGmError(code) {
 });
 function loadGoogle() {
   if (gLoad) return gLoad;
-  if (!settings.key) return Promise.reject(new Error('nokey'));
+  if (!mapKey()) return Promise.reject(new Error('nokey'));
   gLoad = new Promise((res, rej) => {
     window.__gmInit = res;
     window.gm_authFailure = () => setTimeout(() => showGmError(null), 300);
     const s = document.createElement('script');
-    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(settings.key)}&v=weekly&language=ja&region=JP&loading=async&callback=__gmInit`;
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(mapKey())}&v=weekly&language=ja&region=JP&loading=async&callback=__gmInit`;
     s.async = true; s.onerror = () => { gLoad = null; rej(new Error('load')); };
     document.head.appendChild(s);
   });

@@ -1,5 +1,5 @@
 /* さんぽログ Service Worker: アプリ本体だけをキャッシュ（Googleマップ等の外部通信には関与しない） */
-const SHELL = 'walklog-shell-v2';
+const SHELL = 'walklog-shell-v3';
 const FILES = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== SHELL).map(k => caches.delete(k)))).then(() => self.clients.claim())));
