@@ -5,7 +5,7 @@ const OSRM = 'https://routing.openstreetmap.de/routed-foot';
 const COLORS = ['#2f7d5b', '#1e88e5', '#f57c00', '#8e24aa', '#c2185b', '#00897b'];
 const TILE_SAVED = 'sanpo-tiles-saved';
 
-const APP_VERSION = '12/04-8';
+const APP_VERSION = '12/04-9';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -574,7 +574,7 @@ function drawRefresh() {
   if (!pts.length && drawStart) { map.removeLayer(drawStart); drawStart = null; }
   const len = pts.length > 1 ? cumDist(pts).pop() : 0;
   $('#drawInfo').textContent = pts.length ? `なぞった長さ ${fmtDist(len)}・歩いて約${fmtMin(walkSec(len))}` : '指を置いた所がスタートです。歩きたい道をなぞってください';
-  $('#drawTip').textContent = pts.length ? '続きは「✋地図を動かす」で画面を動かしてから、なぞれます' : '';
+  $('#drawTip').textContent = pts.length ? '指を端に寄せると地図が動きます。2本指でも地図を動かせます' : '';
   $('#drawUndo').disabled = !strokes.length; $('#drawClear').disabled = !strokes.length; $('#drawGo').disabled = len < 60;
 }
 function setDrawMode(m) {
@@ -610,18 +610,58 @@ $('#drawGo').onclick = async () => {
 };
 const ov = $('#drawOverlay');
 const evLL = e => { const r = map.getContainer().getBoundingClientRect(); const ll = map.containerPointToLatLng([e.clientX - r.left, e.clientY - r.top]); return [ll.lat, ll.lng]; };
-ov.addEventListener('pointerdown', e => {
-  if (!e.isPrimary) return;
-  drawing = true; try { ov.setPointerCapture(e.pointerId); } catch { }
-  strokes.push([evLL(e)]); drawRefresh();
-});
-let lastXY = null, panRAF = null;
-ov.addEventListener('pointermove', e => {
-  if (!drawing || !e.isPrimary) return;
-  lastXY = { clientX: e.clientX, clientY: e.clientY };
-  strokes[strokes.length - 1].push(evLL(e)); drawRefresh();
+// なぞり開始・継続・終了（タッチとマウスで共通）
+function strokeStart(xy) { drawing = true; lastXY = xy; strokes.push([evLL(xy)]); drawRefresh(); }
+function strokeMove(xy) {
+  if (!drawing) return; lastXY = xy;
+  strokes[strokes.length - 1].push(evLL(xy)); drawRefresh();
   if (!panRAF) panRAF = requestAnimationFrame(edgePan);
+}
+function strokeEnd() {
+  if (!drawing) return; drawing = false; lastXY = null;
+  const last = strokes[strokes.length - 1];
+  if (last && last.length < 2) strokes.pop(); // タップだけの点は捨てる
+  drawRefresh();
+}
+let lastXY = null, panRAF = null;
+/* iPhone対策：Pointer Events は指を止めると（長押し扱いで）キャンセルされ、その先がなぞれなくなるため、
+   タッチは Touch Events で扱う。2本指は地図の移動。 */
+let touchId = null, twoFinger = null;
+const tXY = t => ({ clientX: t.clientX, clientY: t.clientY });
+ov.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (e.touches.length >= 2) { // 2本指：なぞりを区切って地図を動かす
+    strokeEnd(); touchId = null;
+    const [p, q] = e.touches; twoFinger = { x: (p.clientX + q.clientX) / 2, y: (p.clientY + q.clientY) / 2 };
+    return;
+  }
+  if (touchId === null && !twoFinger) { const t = e.changedTouches[0]; touchId = t.identifier; strokeStart(tXY(t)); }
+}, { passive: false });
+ov.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (twoFinger && e.touches.length >= 2) {
+    const [p, q] = e.touches, x = (p.clientX + q.clientX) / 2, y = (p.clientY + q.clientY) / 2;
+    map.panBy([twoFinger.x - x, twoFinger.y - y], { animate: false }); twoFinger = { x, y }; return;
+  }
+  for (const t of e.changedTouches) if (t.identifier === touchId) strokeMove(tXY(t));
+}, { passive: false });
+const touchEnd = e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) if (t.identifier === touchId) { touchId = null; strokeEnd(); }
+  if (e.touches.length === 0) twoFinger = null;
+};
+ov.addEventListener('touchend', touchEnd, { passive: false });
+ov.addEventListener('touchcancel', touchEnd, { passive: false });
+ov.addEventListener('contextmenu', e => e.preventDefault());
+// マウス・ペン（パソコン等）
+ov.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' || !e.isPrimary) return;
+  try { ov.setPointerCapture(e.pointerId); } catch { }
+  strokeStart(e);
 });
+ov.addEventListener('pointermove', e => { if (e.pointerType !== 'touch' && e.isPrimary) strokeMove(e); });
+ov.addEventListener('pointerup', e => { if (e.pointerType !== 'touch') strokeEnd(); });
+ov.addEventListener('pointercancel', e => { if (e.pointerType !== 'touch') strokeEnd(); });
 // 指が画面の端に近づいたら地図を自動でずらし、そのままなぞり続けられるようにする
 function edgePan() {
   panRAF = null;
@@ -637,15 +677,6 @@ function edgePan() {
     panRAF = requestAnimationFrame(edgePan);
   }
 }
-const drawEnd = e => {
-  if (!drawing || !e.isPrimary) return; drawing = false; lastXY = null;
-  const last = strokes[strokes.length - 1];
-  if (last && last.length < 2 && strokes.length === 1) { strokes.pop(); }
-  drawRefresh();
-};
-ov.addEventListener('pointerup', drawEnd);
-ov.addEventListener('pointercancel', drawEnd);
-ov.addEventListener('lostpointercapture', drawEnd);
 // なぞった線を最後までカバーしているか（途中で切れていないか）
 function coversDrawing(route, pts) {
   const c = route.coords, end = pts[pts.length - 1];
