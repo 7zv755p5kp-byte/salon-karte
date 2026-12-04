@@ -55,6 +55,7 @@ input,select{font:inherit;font-size:16px;border:1px solid var(--line);border-rad
 .card .tag{font-weight:700}
 .card .time{font-size:20px;font-weight:700;margin-left:auto}
 .card .meta{font-size:13px;color:var(--sub)}
+.card .meta .km{font-size:16px;color:var(--ink)}
 .card .desc{font-size:13px;margin-top:4px;line-height:1.5}
 .card .bars{display:flex;height:6px;border-radius:3px;overflow:hidden;margin-top:6px;background:#eee}
 .card .bars i{display:block;height:100%}
@@ -135,6 +136,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
   <div id="routeList"></div>
   <div id="routeActions">
     <button id="navStart" class="primary">▶ 音声ナビ開始</button>
+    <button id="stepsBtn">道順</button>
     <button id="saveRoute">保存</button>
     <button id="gmaps">Google</button>
   </div>

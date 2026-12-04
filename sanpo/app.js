@@ -51,6 +51,8 @@ function toast(msg, ms = 2600) {
 function busy(on, text = '検索中…') { $('#busy').hidden = !on; $('#busyText').textContent = text; }
 const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + 'km' : Math.round(m / 10) * 10 + 'm';
 const fmtMin = s => { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? `${Math.floor(m / 60)}時間${m % 60}分` : `${m}分`; };
+const walkSec = m => m / (+settings.speed / 3.6);
+const clock = sec => { const d = new Date(Date.now() + sec * 1000); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const voiceDist = m => m >= 1000 ? `${(m / 1000).toFixed(1).replace('.0', '')}キロ` : `${m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50}メートル`;
 
 /* ---------- 幾何 ---------- */
@@ -153,7 +155,10 @@ map.on('contextmenu', e => {
   if (state.nav) return;
   const ll = [e.latlng.lat, e.latlng.lng];
   const div = document.createElement('div'); div.style.cssText = 'display:flex;gap:6px';
-  div.innerHTML = '<button data-w="from">ここから</button><button data-w="to">ここまで</button>';
+  div.style.cssText = 'display:flex;flex-direction:column;gap:6px';
+  let info = '';
+  if (state.me) { const d = hav(state.me.ll, ll); info = `<div style="font-size:13px">現在地から直線 <b>${fmtDist(d)}</b><br>歩いて約${fmtMin(walkSec(d * 1.25))}（目安）</div>`; }
+  div.innerHTML = info + '<div style="display:flex;gap:6px"><button data-w="from">ここから</button><button data-w="to">ここまで</button></div>';
   const pop = L.popup().setLatLng(e.latlng).setContent(div).openOn(map);
   div.querySelectorAll('button').forEach(b => b.onclick = () => {
     map.closePopup(pop);
@@ -458,7 +463,30 @@ function drawRoutes() {
   });
   const r = state.routes[state.sel]; if (!r) return;
   L.polyline(r.coords, { color: '#fff', weight: 10, opacity: .95 }).addTo(routeLayer);
-  L.polyline(r.coords, { color: r.color, weight: 7 }).addTo(routeLayer);
+  L.polyline(r.coords, { color: r.color, weight: 7 }).addTo(routeLayer).on('click', e => pointInfo(r, [e.latlng.lat, e.latlng.lng], e.latlng));
+}
+/* ルート上をタップ → 出発からそこまで / そこから到着までの距離と時間 */
+function pointInfo(r, ll, latlng) {
+  const cum = cumDist(r.coords); let best = { d: Infinity };
+  for (let i = 1; i < r.coords.length; i++) { const p = segProj(ll, r.coords[i - 1], r.coords[i]); if (p.d < best.d) best = { d: p.d, along: cum[i - 1] + p.t * (cum[i] - cum[i - 1]) }; }
+  const k = r.time / (cum[cum.length - 1] || 1), a = best.along, rest = cum[cum.length - 1] - a;
+  L.popup().setLatLng(latlng).setContent(`<div style="font-size:14px;line-height:1.6">出発から <b>${fmtDist(a)}</b>・約${fmtMin(a * k)}<br>ここから到着まで <b>${fmtDist(rest)}</b>・約${fmtMin(rest * k)}</div>`).openOn(map);
+}
+/* 道順（区間ごとの距離・時間） */
+function showSteps(r) {
+  const cum = cumDist(r.coords), total = cum[cum.length - 1] || 1, k = r.time / total;
+  const pts = r.steps.filter(x => x.kind !== 'straight' || x === r.steps[0]).map(x => ({ ...x, along: cum[Math.min(x.idx, cum.length - 1)] }));
+  if (pts[pts.length - 1]?.kind !== 'arrive') pts.push({ kind: 'arrive', text: '目的地に到着', along: total });
+  let html = `<p style="margin:0 0 8px"><b>${fmtDist(r.distance)}・徒歩${fmtMin(r.time)}</b>（今出ると${clock(r.time)}着）</p><table style="width:100%;border-collapse:collapse;font-size:14px">`;
+  pts.forEach((x, i) => {
+    const seg = i < pts.length - 1 ? pts[i + 1].along - x.along : 0;
+    html += `<tr style="border-top:1px solid #dfe5e2"><td style="padding:6px 4px;color:#5c6b64;white-space:nowrap;vertical-align:top">${fmtDist(x.along)}<br><small>${x.along ? fmtMin(x.along * k) : '0分'}</small></td>
+      <td style="padding:6px 4px">${esc(x.text)}${seg > 0 ? `<br><small style="color:#5c6b64">↓ ${fmtDist(seg)}・約${fmtMin(seg * k)}</small>` : ''}</td></tr>`;
+  });
+  $('#chooserTitle').textContent = `道順（${r.tag || 'ルート'}）`;
+  $('#chooserList').innerHTML = html + '</table><p class="muted">左の数字は出発からの距離と時間です。ルートの線をタップすると、その地点までの距離・時間も見られます。</p>';
+  $('#chooserClose').onclick = () => $('#chooser').close();
+  $('#chooser').showModal();
 }
 function barHTML(a) {
   if (!a) return '';
@@ -473,7 +501,7 @@ function showRoutes(fit = true) {
     const d = document.createElement('div'); d.className = 'card' + (i === state.sel ? ' sel' : ''); d.style.setProperty('--c', r.color);
     const diff = Math.round((r.time - fastest) / 60);
     d.innerHTML = `<div class="top"><span class="sw"></span><span class="tag">${esc(r.tag)}</span>${r.recommend ? '<span class="badge">散歩におすすめ</span>' : ''}<span class="time">${fmtMin(r.time)}</span></div>
-      <div class="meta">${fmtDist(r.distance)}${diff > 0 ? `　＋${diff}分` : ''}${r.climb != null ? `　上り${r.climb}m` : ''}</div>
+      <div class="meta"><b class="km">${fmtDist(r.distance)}</b>　徒歩${fmtMin(r.time)}　今出ると${clock(r.time)}着${diff > 0 ? `　（最短＋${diff}分）` : ''}${r.climb != null ? `　上り${r.climb}m` : ''}</div>
       <div class="desc">${esc(r.desc || '')}</div>${barHTML(r.attrs)}`;
     d.onclick = () => selectRoute(i);
     box.appendChild(d);
@@ -520,16 +548,20 @@ $('#drawBtn').onclick = () => {
   $('#drawOverlay').hidden = false; $('#drawHint').hidden = false; map.dragging.disable();
   toast('2本指で地図を動かしたい場合は「やめる」で戻ってください', 3000);
 };
-function endDrawMode() { $('#drawOverlay').hidden = true; $('#drawHint').hidden = true; map.dragging.enable(); drawing = false; }
+function endDrawMode() { $('#drawHint span').textContent = '✍️ 歩きたい道を指でなぞってください'; $('#drawOverlay').hidden = true; $('#drawHint').hidden = true; map.dragging.enable(); drawing = false; }
 $('#drawCancel').onclick = () => { endDrawMode(); if (drawLine) { map.removeLayer(drawLine); drawLine = null; } };
 const ov = $('#drawOverlay');
 const evLL = e => { const r = map.getContainer().getBoundingClientRect(); const ll = map.containerPointToLatLng([e.clientX - r.left, e.clientY - r.top]); return [ll.lat, ll.lng]; };
 ov.addEventListener('pointerdown', e => {
-  drawing = true; drawPts = [evLL(e)]; ov.setPointerCapture(e.pointerId);
+  drawing = true; drawPts = [evLL(e)]; drawLen = 0; ov.setPointerCapture(e.pointerId);
   if (drawLine) map.removeLayer(drawLine);
   drawLine = L.polyline(drawPts, { color: '#6a1b9a', weight: 6, opacity: .8, dashArray: '8 8' }).addTo(map);
 });
-ov.addEventListener('pointermove', e => { if (!drawing) return; drawPts.push(evLL(e)); drawLine.setLatLngs(drawPts); });
+let drawLen = 0;
+ov.addEventListener('pointermove', e => {
+  if (!drawing) return; const p = evLL(e); drawLen += hav(drawPts[drawPts.length - 1], p); drawPts.push(p); drawLine.setLatLngs(drawPts);
+  $('#drawHint span').textContent = `✍️ なぞった長さ ${fmtDist(drawLen)}・歩いて約${fmtMin(walkSec(drawLen))}`;
+});
 ov.addEventListener('pointerup', async () => {
   if (!drawing) return; drawing = false;
   const pts = resample(drawPts, 15);
@@ -706,7 +738,7 @@ function updateNavUI(info, remain) {
   $('#navTime').textContent = fmtMin(sec);
   const eta = new Date(Date.now() + sec * 1000); $('#navEta').textContent = `${eta.getHours()}:${String(eta.getMinutes()).padStart(2, '0')}`;
   if (info) {
-    $('#navDist').textContent = fmtDist(info.d);
+    $('#navDist').textContent = `${fmtDist(info.d)}　約${fmtMin(walkSec(info.d))}`;
     $('#navIns').textContent = info.st.text;
     $('#navThen').textContent = info.next ? `その後: ${info.next.text}` : '';
   }
@@ -739,12 +771,13 @@ async function reroute(ll) {
     prefetchTiles(nr.coords, { quiet: true });
   } catch (e) { console.warn('reroute', e); speak('新しいルートを取得できませんでした。地図で確認してください'); }
 }
+$('#stepsBtn').onclick = () => { const r = state.routes[state.sel]; if (r) showSteps(r); };
 $('#navStart').onclick = () => { const r = state.routes[state.sel]; if (r) startNav(r); };
 $('#navStop').onclick = () => { speechSynthesis?.cancel(); stopNav('案内を終了しました'); };
 $('#navRepeat').onclick = () => {
   const nav = state.nav; if (!nav) return;
   const remain = nav.total - nav.along;
-  speak((lastSpoken ? lastSpoken + '。' : '') + `目的地まで残り${voiceDist(remain)}です`, { save: false });
+  speak((lastSpoken ? lastSpoken + '。' : '') + `目的地まで残り${voiceDist(remain)}、約${Math.max(1, Math.round(walkSec(remain) / 60))}分です`, { save: false });
 };
 $('#navMute').onclick = () => { muted = !muted; $('#navMute').classList.toggle('on', muted); $('#navMute').textContent = muted ? '消音中' : '消音'; if (muted) speechSynthesis?.cancel(); };
 $('#navFollow').onclick = () => { if (!state.nav) return; state.nav.follow = !state.nav.follow; $('#navFollow').classList.toggle('on', state.nav.follow); if (state.nav.follow && state.me) map.setView(state.me.ll, 17); };
