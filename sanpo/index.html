@@ -106,6 +106,16 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 .leaflet-bottom.leaflet-right{bottom:0}
 .pin{width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .me{width:18px;height:18px;border-radius:50%;background:#1e88e5;border:3px solid #fff;box-shadow:0 0 0 2px rgba(30,136,229,.35),0 1px 4px rgba(0,0,0,.4)}
+#recPanel,#logPanel{position:fixed;left:0;right:0;bottom:0;z-index:1000;padding:10px 12px calc(12px + var(--sb));border-radius:16px 16px 0 0;max-width:640px;margin:0 auto}
+#recPanel .stats{display:flex;justify-content:space-around;text-align:center;margin-bottom:8px}
+#recPanel .stats b{display:block;font-size:20px}
+#recPanel .stats span{font-size:12px;color:var(--sub)}
+#logPanel .btns{display:flex;gap:6px;margin-top:8px}
+#logPanel .btns button{flex:1}
+.logt{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+.logt th{text-align:left;color:var(--sub);font-weight:400;white-space:nowrap;padding:3px 10px 3px 0;vertical-align:top}
+.logt td{padding:3px 0}
+.saved.log{cursor:pointer}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -129,6 +139,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
   <button id="locate" title="現在地">◎</button>
   <button id="drawBtn" title="指で区間を書く">✍️</button>
   <button id="layerBtn" title="地図の種類">🗺️</button>
+  <button id="recBtn" title="歩いた道を記録">⏺</button>
 </div>
 
 <section id="sheet" class="panel" hidden>
@@ -161,6 +172,21 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
   </div>
 </section>
 
+<section id="recPanel" class="panel" hidden>
+  <div class="stats">
+    <div><b id="recTime">0分</b><span>経過</span></div>
+    <div><b id="recDist">0m</b><span>距離</span></div>
+    <div><b id="recSteps">0</b><span>歩数</span></div>
+    <div><b id="recKcal">0</b><span>kcal</span></div>
+  </div>
+  <button id="recStop" class="primary" style="width:100%">⏹ 記録を終了して保存</button>
+</section>
+
+<section id="logPanel" class="panel" hidden>
+  <div id="logInfo"></div>
+  <div class="btns"><button id="logAgain" class="primary">同じ道をナビ</button><button id="logDelete" class="danger">削除</button><button id="logClose">閉じる</button></div>
+</section>
+
 <div id="drawOverlay" hidden></div>
 <div id="drawHint" class="panel" hidden><span>✍️ 歩きたい道を指でなぞってください</span><button id="drawCancel">やめる</button></div>
 
@@ -169,12 +195,15 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 
 <dialog id="menu">
   <div class="dlg-head">
-    <div class="tabs"><button data-tab="saved" class="on">保存ルート</button><button data-tab="settings">設定</button><button data-tab="help">使い方</button></div>
+    <div class="tabs"><button data-tab="logs" class="on">歩いた記録</button><button data-tab="saved">保存ルート</button><button data-tab="settings">設定</button><button data-tab="help">使い方</button></div>
     <button id="menuClose">✕</button>
   </div>
   <div class="dlg-body">
-    <div data-pane="saved"><div id="savedList"></div></div>
+    <div data-pane="logs"><div id="logList"></div></div>
+    <div data-pane="saved" hidden><div id="savedList"></div></div>
     <div data-pane="settings" hidden>
+      <label>身長（cm）・体重（kg）— 歩数とカロリーの計算に使います</label>
+      <div style="display:flex;gap:8px"><input id="setHeight" type="number" inputmode="numeric" min="100" max="220"><input id="setWeight" type="number" inputmode="numeric" min="20" max="200"></div>
       <label>歩く速さ（時間の計算に使います）</label>
       <select id="setSpeed">
         <option value="3.5">ゆっくり（時速3.5km）</option>
@@ -210,6 +239,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
       <p><b>指で書く</b><br>✍️を押して、歩きたい道を指でなぞると、その道に沿ったルート（手書きルート）と、同じ始点・終点の別ルートを出します。</p>
       <p><b>ルート候補</b><br>最短から指定の時間差以内のルートを、「歩きやすい（遊歩道・歩行者道が多い）」「大通り（幹線道路沿い・明るくわかりやすい）」「静かな住宅街」「坂が少ない」などの説明つきで並べます。色の帯は道の種類の割合です。</p>
       <p><b>音声ナビ</b><br>「音声ナビ開始」で、曲がり角や注意点（階段・横断歩道・大通りに出る所など）の10〜20m手前で声で案内します（設定で変更可）。ルートを外れると知らせ、通信できれば自動で引き直します。案内中は画面が自動で消えないようにしています。</p>
+      <p><b>歩いた記録</b><br>音声ナビで歩くと、実際に通った道・出発/到着の時刻と地点名・歩数・消費カロリー・天気が自動で記録されます。ナビなしで歩くときは右の⏺で記録開始。☰メニューの「歩いた記録」で一覧を見られ、タップするとその日の道が地図に出ます。歩数は対応端末では加速度センサーで数え、使えない場合は身長と距離から推定します。</p>
       <p><b>オフライン</b><br>「保存」したルートはその周辺の地図も端末に保存され、電波がなくても地図表示・音声ナビができます（地名検索・新しいルート検索には通信が必要です）。ホーム画面に追加するとアプリのように使えます。</p>
       <p><b>注意</b><br>iPhoneなどではブラウザが裏に回る・画面をロックすると位置の取得が止まり案内も止まります。画面はつけたままポケット等に入れてください。画面を消して使いたい場合は「Google」ボタンでGoogleマップの徒歩ナビに切り替えられます。</p>
       <p class="muted">地図: 国土地理院 地理院タイル / © OpenStreetMap contributors。経路: Valhalla (FOSSGIS)、OSRM。地名検索: Nominatim、国土地理院。</p>
@@ -224,5 +254,6 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 
 <script src="lib/leaflet.js"></script>
 <script src="app.js"></script>
+<script src="log.js"></script>
 </body>
 </html>

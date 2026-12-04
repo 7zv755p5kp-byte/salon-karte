@@ -123,6 +123,7 @@ function onPos(p) {
     accCircle = L.circle(ll, { radius: p.coords.accuracy, weight: 0, fillColor: '#1e88e5', fillOpacity: .12, interactive: false }).addTo(map);
   } else { meMarker.setLatLng(ll); accCircle.setLatLng(ll).setRadius(p.coords.accuracy); }
   if (first && !view && !state.routes.length) map.setView(ll, 16);
+  if (state.rec) recPoint(ll, p.coords.accuracy);
   if (state.nav) navUpdate(ll, p.coords.accuracy);
   if (locateWaiters.length) { locateWaiters.splice(0).forEach(f => f(state.me)); }
 }
@@ -672,6 +673,9 @@ function prepareNav(route) {
   return { route, cum, steps, total: cum[cum.length - 1], idx: 0, ann: {}, off: false, offCount: 0, offSpoke: 0, lastPeriodic: Date.now(), lastReroute: 0, follow: true, arrived: false, along: 0 };
 }
 async function startNav(route) {
+  if (!state.rec) startRec({ byNav: true, fromName: state.from?.name, toName: state.to?.name });
+  else if (!state.rec.toName) state.rec.toName = usefulName(state.to?.name);
+  closeLog();
   state.nav = prepareNav(route);
   $('#sheet').hidden = true; $('#search').hidden = true; $('#fab').hidden = true;
   $('#navTop').hidden = false; $('#navBottom').hidden = false;
@@ -688,7 +692,8 @@ async function startNav(route) {
   prefetchTiles(route.coords, { quiet: true });
 }
 function stopNav(msg) {
-  state.nav = null; keepAwake(false);
+  state.nav = null; keepAwake(!!state.rec);
+  updateRecUI();
   $('#navTop').hidden = true; $('#navBottom').hidden = true; $('#search').hidden = false; $('#fab').hidden = false;
   if (msg) toast(msg);
   if (state.routes.length) showRoutes(false); else routeLayer.clearLayers();
@@ -778,6 +783,7 @@ function updateNavUI(info, remain) {
 function arrive() {
   const nav = state.nav; nav.arrived = true; vibrate([400, 200, 400]);
   speak('目的地に到着しました。おつかれさまでした。案内を終了します');
+  if (state.rec?.byNav) finishRec();
   $('#navDist').textContent = '到着'; $('#navIns').textContent = '目的地に到着しました';
   setTimeout(() => stopNav(), 5000);
 }
@@ -806,7 +812,7 @@ async function reroute(ll) {
 }
 $('#stepsBtn').onclick = () => { const r = state.routes[state.sel]; if (r) showSteps(r); };
 $('#navStart').onclick = () => { const r = state.routes[state.sel]; if (r) startNav(r); };
-$('#navStop').onclick = () => { speechSynthesis?.cancel(); stopNav('案内を終了しました'); };
+$('#navStop').onclick = () => { speechSynthesis?.cancel(); if (state.rec?.byNav) finishRec(); stopNav(state.rec ? '案内を終了しました（記録は継続中）' : '案内を終了しました'); };
 $('#navRepeat').onclick = () => {
   const nav = state.nav; if (!nav) return;
   const remain = nav.total - nav.along;
@@ -894,7 +900,7 @@ function openSaved(s, reverse) {
 }
 
 /* ---------- メニュー・設定 ---------- */
-$('#menuBtn').onclick = () => { renderSaved(); cacheInfo(); $('#menu').showModal(); };
+$('#menuBtn').onclick = () => { renderLogs(); renderSaved(); cacheInfo(); $('#menu').showModal(); };
 $('#menuClose').onclick = () => $('#menu').close();
 $$('[data-tab]').forEach(b => b.onclick = () => {
   $$('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
