@@ -11,7 +11,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------- 設定 ---------- */
-const settings = Object.assign({ speed: '4.2', span: '10', rate: '1', periodic: '5', reroute: '1', lead: '20', early: '0', layer: 0 },
+const settings = Object.assign({ bigmap: '1', speed: '4.2', span: '10', rate: '1', periodic: '5', reroute: '1', lead: '20', early: '0', layer: 0 },
   JSON.parse(localStorage.getItem('sanpo.settings') || '{}'));
 const saveSettings = () => localStorage.setItem('sanpo.settings', JSON.stringify(settings));
 
@@ -32,7 +32,10 @@ function setLayer(i) {
   settings.layer = i % LAYERS.length; saveSettings();
   if (tileLayer) map.removeLayer(tileLayer);
   const l = LAYERS[settings.layer];
-  tileLayer = L.tileLayer(l.url, { maxZoom: 19, maxNativeZoom: l.native, crossOrigin: true, attribution: l.attr }).addTo(map);
+  const big = settings.bigmap !== '0';
+  tileLayer = L.tileLayer(l.url, big
+    ? { maxZoom: 19, minZoom: 6, tileSize: 512, zoomOffset: -1, maxNativeZoom: l.native + 1, crossOrigin: true, attribution: l.attr, className: 'tiles-big' }
+    : { maxZoom: 19, maxNativeZoom: l.native, crossOrigin: true, attribution: l.attr }).addTo(map);
 }
 setLayer(settings.layer);
 map.on('moveend', () => localStorage.setItem('sanpo.view', JSON.stringify({ c: [map.getCenter().lat, map.getCenter().lng], z: map.getZoom() })));
@@ -557,36 +560,69 @@ $('#gmaps').onclick = () => {
   location.href = `https://www.google.com/maps/dir/?api=1&origin=${p(r.coords[0])}&destination=${p(r.coords[r.coords.length - 1])}&travelmode=walking${mids ? '&waypoints=' + encodeURIComponent(mids) : ''}`;
 };
 
-/* ---------- 指で書く ---------- */
-let drawPts = [], drawLine = null, drawing = false;
+/* ---------- 指で書く ----------
+   指を置いた所がスタート。指を離しても検索せず、地図を動かして続きをなぞれる。
+   「このルートで検索」を押したときに初めてルートを作る。 */
+let strokes = [], drawLine = null, drawStart = null, drawing = false, drawMode = 'draw';
+const drawFlat = () => strokes.flat();
+function drawRefresh() {
+  const pts = drawFlat();
+  if (!drawLine) drawLine = L.polyline([], { color: '#6a1b9a', weight: 6, opacity: .85, dashArray: '8 8' }).addTo(map);
+  drawLine.setLatLngs(pts);
+  if (pts.length && !drawStart) drawStart = L.circleMarker(pts[0], { radius: 9, color: '#fff', weight: 3, fillColor: '#1e88e5', fillOpacity: 1 }).addTo(map).bindTooltip('スタート', { permanent: true, direction: 'top', offset: [0, -8] });
+  if (!pts.length && drawStart) { map.removeLayer(drawStart); drawStart = null; }
+  const len = pts.length > 1 ? cumDist(pts).pop() : 0;
+  $('#drawInfo').textContent = pts.length ? `なぞった長さ ${fmtDist(len)}・歩いて約${fmtMin(walkSec(len))}` : '指を置いた所がスタートです。歩きたい道をなぞってください';
+  $('#drawTip').textContent = pts.length ? '続きは「✋地図を動かす」で画面を動かしてから、なぞれます' : '';
+  $('#drawUndo').disabled = !strokes.length; $('#drawClear').disabled = !strokes.length; $('#drawGo').disabled = len < 60;
+}
+function setDrawMode(m) {
+  drawMode = m;
+  $('#drawOverlay').hidden = m !== 'draw';
+  m === 'draw' ? map.dragging.disable() : map.dragging.enable();
+  $('#drawModeDraw').classList.toggle('on', m === 'draw'); $('#drawModeMove').classList.toggle('on', m === 'move');
+}
 $('#drawBtn').onclick = () => {
   if (state.nav) return;
-  $('#drawOverlay').hidden = false; $('#drawHint').hidden = false; map.dragging.disable();
-  toast('2本指で地図を動かしたい場合は「やめる」で戻ってください', 3000);
+  closeLog && closeLog();
+  $('#sheet').hidden = true; $('#drawHint').hidden = false; strokes = []; drawRefresh(); setDrawMode('draw');
 };
-function endDrawMode() { $('#drawHint span').textContent = '✍️ 歩きたい道を指でなぞってください'; $('#drawOverlay').hidden = true; $('#drawHint').hidden = true; map.dragging.enable(); drawing = false; }
-$('#drawCancel').onclick = () => { endDrawMode(); if (drawLine) { map.removeLayer(drawLine); drawLine = null; } };
+function endDrawMode() {
+  $('#drawOverlay').hidden = true; $('#drawHint').hidden = true; map.dragging.enable(); drawing = false;
+  if (drawLine) { map.removeLayer(drawLine); drawLine = null; }
+  if (drawStart) { map.removeLayer(drawStart); drawStart = null; }
+  if (state.routes.length) $('#sheet').hidden = false;
+}
+$('#drawCancel').onclick = () => { strokes = []; endDrawMode(); };
+$('#drawModeDraw').onclick = () => setDrawMode('draw');
+$('#drawModeMove').onclick = () => setDrawMode('move');
+$('#drawUndo').onclick = () => { strokes.pop(); drawRefresh(); };
+$('#drawClear').onclick = () => { strokes = []; drawRefresh(); };
+$('#drawGo').onclick = async () => {
+  const pts = resample(drawFlat(), 15);
+  if (pts.length < 2 || cumDist(pts).pop() < 60) { toast('もう少し長くなぞってください'); return; }
+  strokes = []; endDrawMode();
+  await routeFromDrawing(pts);
+};
 const ov = $('#drawOverlay');
 const evLL = e => { const r = map.getContainer().getBoundingClientRect(); const ll = map.containerPointToLatLng([e.clientX - r.left, e.clientY - r.top]); return [ll.lat, ll.lng]; };
 ov.addEventListener('pointerdown', e => {
-  drawing = true; drawPts = [evLL(e)]; drawLen = 0; ov.setPointerCapture(e.pointerId);
-  if (drawLine) map.removeLayer(drawLine);
-  drawLine = L.polyline(drawPts, { color: '#6a1b9a', weight: 6, opacity: .8, dashArray: '8 8' }).addTo(map);
+  if (!e.isPrimary || drawing) return;
+  drawing = true; ov.setPointerCapture(e.pointerId);
+  strokes.push([evLL(e)]); drawRefresh();
 });
-let drawLen = 0;
 ov.addEventListener('pointermove', e => {
-  if (!drawing) return; const p = evLL(e); drawLen += hav(drawPts[drawPts.length - 1], p); drawPts.push(p); drawLine.setLatLngs(drawPts);
-  $('#drawHint span').textContent = `✍️ なぞった長さ ${fmtDist(drawLen)}・歩いて約${fmtMin(walkSec(drawLen))}`;
+  if (!drawing || !e.isPrimary) return;
+  strokes[strokes.length - 1].push(evLL(e)); drawRefresh();
 });
-ov.addEventListener('pointerup', async () => {
-  if (!drawing) return; drawing = false;
-  const pts = resample(drawPts, 15);
-  const len = cumDist(pts).pop();
-  if (pts.length < 2 || len < 60) { toast('もう少し長くなぞってください'); return; }
-  endDrawMode();
-  await routeFromDrawing(pts);
-  if (drawLine) { map.removeLayer(drawLine); drawLine = null; }
-});
+const drawEnd = e => {
+  if (!drawing || !e.isPrimary) return; drawing = false;
+  const last = strokes[strokes.length - 1];
+  if (last && last.length < 2 && strokes.length === 1) { strokes.pop(); }
+  drawRefresh();
+};
+ov.addEventListener('pointerup', drawEnd);
+ov.addEventListener('pointercancel', drawEnd);
 async function routeFromDrawing(pts) {
   if (!navigator.onLine) { toast('オフラインでは手書きルートを作れません'); return; }
   busy(true, 'なぞった道に合わせています…');
@@ -906,6 +942,7 @@ $$('[data-tab]').forEach(b => b.onclick = () => {
   $$('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
   $$('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab);
 });
+$('#setBigmap').value = settings.bigmap; $('#setBigmap').onchange = () => { settings.bigmap = $('#setBigmap').value; saveSettings(); setLayer(settings.layer); };
 [['setLead', 'lead'], ['setEarly', 'early'], ['setSpeed', 'speed'], ['setSpan', 'span'], ['setRate', 'rate'], ['setPeriodic', 'periodic'], ['setReroute', 'reroute']].forEach(([id, k]) => {
   const el = $('#' + id); el.value = settings[k]; el.onchange = () => { settings[k] = el.value; saveSettings(); };
 });

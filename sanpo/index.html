@@ -81,7 +81,12 @@ input,select{font:inherit;font-size:16px;border:1px solid var(--line);border-rad
 
 /* 手書き */
 #drawOverlay{position:fixed;inset:0;z-index:1050;touch-action:none;cursor:crosshair}
-#drawHint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + var(--sb));z-index:1200;padding:10px 14px;font-size:14px;display:flex;gap:8px;align-items:center;white-space:nowrap}
+#drawHint{position:fixed;left:8px;right:8px;bottom:calc(10px + var(--sb));z-index:1200;padding:10px;font-size:14px;display:flex;flex-direction:column;gap:6px;max-width:560px;margin:0 auto}
+#drawHint .di{font-weight:700;text-align:center}
+#drawHint .dr{display:flex;gap:6px}
+#drawHint .dr button{flex:1;font-size:13px;padding:6px 4px}
+#drawHint button:disabled{opacity:.4}
+.tiles-big{image-rendering:auto}
 
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(30px + var(--sb));z-index:3000;background:rgba(30,30,30,.92);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;max-width:90vw;opacity:0;pointer-events:none;transition:opacity .25s}
 #toast.show{opacity:1}
@@ -194,7 +199,20 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 </section>
 
 <div id="drawOverlay" hidden></div>
-<div id="drawHint" class="panel" hidden><span>✍️ 歩きたい道を指でなぞってください</span><button id="drawCancel">やめる</button></div>
+<div id="drawHint" class="panel" hidden>
+  <div id="drawInfo" class="di"></div>
+  <div id="drawTip" class="muted" style="text-align:center"></div>
+  <div class="dr">
+    <button id="drawModeDraw" class="on">✍️ なぞる</button>
+    <button id="drawModeMove">✋ 地図を動かす</button>
+    <button id="drawUndo">↶ 戻す</button>
+    <button id="drawClear">消す</button>
+  </div>
+  <div class="dr">
+    <button id="drawCancel">やめる</button>
+    <button id="drawGo" class="primary" style="flex:2">🔍 このルートで検索</button>
+  </div>
+</div>
 
 <div id="busy" hidden><div id="busyText">検索中…</div></div>
 <div id="toast"></div>
@@ -210,6 +228,8 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     <div data-pane="settings" hidden>
       <label>身長（cm）・体重（kg）— 歩数とカロリーの計算に使います</label>
       <div style="display:flex;gap:8px"><input id="setHeight" type="number" inputmode="numeric" min="100" max="220"><input id="setWeight" type="number" inputmode="numeric" min="20" max="200"></div>
+      <label>地図の見え方</label>
+      <select id="setBigmap"><option value="1">大きめ（文字が大きく、すっきり）</option><option value="0">標準（細かく表示）</option></select>
       <label>歩く速さ（時間の計算に使います）</label>
       <select id="setSpeed">
         <option value="3.5">ゆっくり（時速3.5km）</option>
@@ -244,7 +264,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     <div data-pane="help" hidden>
       <p><b>ルートを調べる</b><br>出発地・目的地に駅名や住所、施設名を入れて「ルート検索」。1つの欄に「東京駅から皇居まで」のように入れてもOK。「現在地」「ここ」も使えます。🎤で声でも入力できます。</p>
       <p><b>地図で指定</b><br>「地図」ボタンを押してから地図をタップ。地図を長押しでも出発地／目的地を選べます。</p>
-      <p><b>指で書く</b><br>✍️を押して、歩きたい道を指でなぞると、その道に沿ったルート（手書きルート）と、同じ始点・終点の別ルートを出します。</p>
+      <p><b>指で書く</b><br>✍️を押して、指を置いた所がスタート。歩きたい道をなぞります。指を離しても大丈夫で、「✋地図を動かす」で画面を動かしてから続きをなぞれます。なぞり終えたら「このルートで検索」で、その道に沿ったルート（手書きルート）と同じ始点・終点の別ルートを出します。</p>
       <p><b>ルート候補</b><br>最短から指定の時間差以内のルートを、「歩きやすい（遊歩道・歩行者道が多い）」「大通り（幹線道路沿い・明るくわかりやすい）」「静かな住宅街」「坂が少ない」などの説明つきで並べます。色の帯は道の種類の割合です。</p>
       <p><b>音声ナビ</b><br>「音声ナビ開始」で、曲がり角や注意点（階段・横断歩道・大通りに出る所など）の10〜20m手前で声で案内します（設定で変更可）。ルートを外れると知らせ、通信できれば自動で引き直します。案内中は画面が自動で消えないようにしています。</p>
       <p><b>歩いた記録</b><br>音声ナビで歩くと、実際に通った道・出発/到着の時刻と地点名・歩数・消費カロリー・天気が自動で記録されます。ナビなしで歩くときは右の⏺で記録開始。☰メニューの「歩いた記録」で一覧を見られ、タップするとその日の道が地図に出ます。歩数は対応端末では加速度センサーで数え、使えない場合は身長と距離から推定します。</p>
