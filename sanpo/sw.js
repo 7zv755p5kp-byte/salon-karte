@@ -1,5 +1,5 @@
 /* 散歩マップ Service Worker: アプリ本体と地図タイルをキャッシュしてオフラインで使えるようにする */
-const SHELL = 'sanpo-shell-v7';
+const SHELL = 'sanpo-shell-v8';
 const AUTO = 'sanpo-tiles-auto';
 const FILES = ['./', 'index.html', 'app.js', 'log.js', 'power.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'lib/leaflet.js', 'lib/leaflet.css', 'lib/images/marker-icon.png', 'lib/images/marker-icon-2x.png', 'lib/images/marker-shadow.png', 'lib/images/layers.png', 'lib/images/layers-2x.png'];
@@ -40,10 +40,10 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin === location.origin) {
-    // アプリ本体: ネット優先（更新を反映）、オフライン時はキャッシュ
+    // アプリ本体: ネット優先（ブラウザのHTTPキャッシュも再確認して必ず最新を取る）、オフライン時はキャッシュ
     e.respondWith((async () => {
       try {
-        const res = await fetch(req);
+        const res = await fetch(req, { cache: 'no-cache' });
         if (res.ok) { const c = await caches.open(SHELL); c.put(req, res.clone()); }
         return res;
       } catch (err) {

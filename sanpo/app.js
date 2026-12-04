@@ -5,6 +5,7 @@ const OSRM = 'https://routing.openstreetmap.de/routed-foot';
 const COLORS = ['#2f7d5b', '#1e88e5', '#f57c00', '#8e24aa', '#c2185b', '#00897b'];
 const TILE_SAVED = 'sanpo-tiles-saved';
 
+const APP_VERSION = '12/04-8';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -549,7 +550,7 @@ function compactSearch(on) {
 }
 $('#expand').onclick = () => compactSearch(false);
 $('#summary').onclick = () => compactSearch(false);
-$('#sheetClose').onclick = () => { $('#sheet').hidden = true; routeLayer.clearLayers(); state.routes = []; compactSearch(false); };
+$('#sheetClose').onclick = () => { drawRef.clearLayers(); $('#sheet').hidden = true; routeLayer.clearLayers(); state.routes = []; compactSearch(false); };
 $('#go').onclick = search;
 $('#locate').onclick = async () => { try { const me = await getMe(); map.setView(me.ll, Math.max(map.getZoom(), 16)); } catch (e) { toast(e.message); } };
 $('#layerBtn').onclick = () => { setLayer(settings.layer + 1); toast('地図: ' + LAYERS[settings.layer].name); };
@@ -585,7 +586,7 @@ function setDrawMode(m) {
 $('#drawBtn').onclick = () => {
   if (state.nav) return;
   closeLog && closeLog();
-  $('#sheet').hidden = true; $('#drawHint').hidden = false; strokes = []; drawRefresh(); setDrawMode('draw');
+  $('#sheet').hidden = true; $('#drawHint').hidden = false; strokes = []; drawRef.clearLayers(); drawRefresh(); setDrawMode('draw');
 };
 function endDrawMode() {
   $('#drawOverlay').hidden = true; $('#drawHint').hidden = true; map.dragging.enable(); drawing = false;
@@ -598,8 +599,11 @@ $('#drawModeDraw').onclick = () => setDrawMode('draw');
 $('#drawModeMove').onclick = () => setDrawMode('move');
 $('#drawUndo').onclick = () => { strokes.pop(); drawRefresh(); };
 $('#drawClear').onclick = () => { strokes = []; drawRefresh(); };
+const drawRef = L.layerGroup().addTo(map);
 $('#drawGo').onclick = async () => {
   const pts = resample(drawFlat(), 15);
+  drawRef.clearLayers();
+  L.polyline(pts, { color: '#6a1b9a', weight: 3, opacity: .7, dashArray: '4 8', interactive: false }).addTo(drawRef);
   if (pts.length < 2 || cumDist(pts).pop() < 60) { toast('もう少し長くなぞってください'); return; }
   strokes = []; endDrawMode();
   await routeFromDrawing(pts);
@@ -611,12 +615,30 @@ ov.addEventListener('pointerdown', e => {
   drawing = true; try { ov.setPointerCapture(e.pointerId); } catch { }
   strokes.push([evLL(e)]); drawRefresh();
 });
+let lastXY = null, panRAF = null;
 ov.addEventListener('pointermove', e => {
   if (!drawing || !e.isPrimary) return;
+  lastXY = { clientX: e.clientX, clientY: e.clientY };
   strokes[strokes.length - 1].push(evLL(e)); drawRefresh();
+  if (!panRAF) panRAF = requestAnimationFrame(edgePan);
 });
+// 指が画面の端に近づいたら地図を自動でずらし、そのままなぞり続けられるようにする
+function edgePan() {
+  panRAF = null;
+  if (!drawing || !lastXY) return;
+  const W = innerWidth, top = 70, bottom = $('#drawHint').getBoundingClientRect().top, m = 55, sp = 9;
+  const x = lastXY.clientX, y = lastXY.clientY;
+  const dx = x < m ? -sp * (1 - x / m) : x > W - m ? sp * (1 - (W - x) / m) : 0;
+  const dy = y < top + m ? -sp * (1 - (y - top) / m) : y > bottom - m ? sp * (1 - (bottom - y) / m) : 0;
+  if (dx || dy) {
+    map.panBy([Math.max(-sp, Math.min(sp, dx)), Math.max(-sp, Math.min(sp, dy))], { animate: false });
+    const st = strokes[strokes.length - 1], p = evLL(lastXY);
+    if (hav(st[st.length - 1], p) > 3) { st.push(p); drawRefresh(); }
+    panRAF = requestAnimationFrame(edgePan);
+  }
+}
 const drawEnd = e => {
-  if (!drawing || !e.isPrimary) return; drawing = false;
+  if (!drawing || !e.isPrimary) return; drawing = false; lastXY = null;
   const last = strokes[strokes.length - 1];
   if (last && last.length < 2 && strokes.length === 1) { strokes.pop(); }
   drawRefresh();
@@ -659,6 +681,7 @@ async function routeFromDrawing(pts) {
     } catch (e2) { console.warn('via route', e2); busy(false); toast('なぞった道からルートを作れませんでした。道の上をなぞってみてください', 4000); return; }
   }
   route.drawn = true;
+  if (!coversDrawing(route, pts)) toast(`なぞった線の最後までルートが届いていない可能性があります（なぞった長さ ${fmtDist(len)}／ルート ${fmtDist(route.distance)}）`, 5000);
   setPoint('from', { name: '手書きの始点', ll: route.coords[0] });
   setPoint('to', { name: '手書きの終点', ll: route.coords[route.coords.length - 1] });
   await enrich(route);
@@ -959,6 +982,7 @@ $('#setBigmap').value = settings.bigmap; $('#setBigmap').onchange = () => { sett
 [['setLead', 'lead'], ['setEarly', 'early'], ['setSpeed', 'speed'], ['setSpan', 'span'], ['setRate', 'rate'], ['setPeriodic', 'periodic'], ['setReroute', 'reroute']].forEach(([id, k]) => {
   const el = $('#' + id); el.value = settings[k]; el.onchange = () => { settings[k] = el.value; saveSettings(); };
 });
+$$('.appVersion').forEach(el => el.textContent = APP_VERSION);
 $('#testVoice').onclick = () => speak(`${settings.lead}メートル先、右に曲がります。横断歩道を渡ります。車に注意してください`, { save: false });
 async function cacheInfo() {
   const el = $('#cacheInfo');
