@@ -5,7 +5,7 @@ const OSRM = 'https://routing.openstreetmap.de/routed-foot';
 const COLORS = ['#2f7d5b', '#1e88e5', '#f57c00', '#8e24aa', '#c2185b', '#00897b'];
 const TILE_SAVED = 'sanpo-tiles-saved';
 
-const APP_VERSION = '12/04-10';
+const APP_VERSION = '12/04-11';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -577,11 +577,25 @@ $('#locate').onclick = async () => { try { const me = await getMe(); map.setView
 $('#layerBtn').onclick = () => { setLayer(settings.layer + 1); toast('地図: ' + LAYERS[settings.layer].name); };
 $('#zoomIn').onclick = () => map.zoomIn();
 $('#zoomOut').onclick = () => map.zoomOut();
+/* Googleマップで歩く：記録はこのアプリで続け、Googleマップから戻ったときに離れていた間の道を推定でつなぐ */
+function openGoogleMaps({ route = null, to = null } = {}) {
+  const p = ll => `${ll[0].toFixed(6)},${ll[1].toFixed(6)}`;
+  let url;
+  if (route) {
+    // iPhoneのGoogleマップに渡せる経由地は3か所まで
+    const mids = resample(route.coords, Math.max(100, route.distance / 4)).slice(1, -1).slice(0, 3).map(p).join('|');
+    url = `https://www.google.com/maps/dir/?api=1&origin=${p(route.coords[0])}&destination=${p(route.coords[route.coords.length - 1])}&travelmode=walking${mids ? '&waypoints=' + encodeURIComponent(mids) : ''}&dir_action=navigate`;
+  } else if (to) url = `https://www.google.com/maps/dir/?api=1&destination=${p(to)}&travelmode=walking&dir_action=navigate`;
+  else url = 'https://www.google.com/maps/@?api=1&map_action=map';
+  window.open(url, '_blank');
+}
 $('#gmaps').onclick = () => {
   const r = state.routes[state.sel]; if (!r) return;
-  const p = ll => `${ll[0].toFixed(6)},${ll[1].toFixed(6)}`;
-  const mids = resample(r.coords, Math.max(200, r.distance / 8)).slice(1, -1).slice(0, 8).map(p).join('|');
-  location.href = `https://www.google.com/maps/dir/?api=1&origin=${p(r.coords[0])}&destination=${p(r.coords[r.coords.length - 1])}&travelmode=walking${mids ? '&waypoints=' + encodeURIComponent(mids) : ''}`;
+  if (!state.rec && confirm('Googleマップで歩きます。\n歩いた記録もこのアプリで残しますか？\n（Googleマップを見ている間の道は、戻ってきた時に推定でつなぎます）')) {
+    startRec({ byGoogle: true, fromName: state.from?.name, toName: state.to?.name, toLL: r.coords[r.coords.length - 1] });
+    toast('記録を開始しました。着いたらこのアプリに戻って「記録を終了して保存」', 5000);
+  }
+  openGoogleMaps({ route: r });
 };
 
 /* ---------- 指で書く ----------

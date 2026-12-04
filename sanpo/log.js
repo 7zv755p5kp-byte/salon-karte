@@ -72,11 +72,12 @@ function kcalFor(dist, ms) {
 }
 
 /* ---------- 記録 ---------- */
-function startRec({ byNav = false, fromName = null, toName = null } = {}) {
+function startRec({ byNav = false, byGoogle = false, fromName = null, toName = null, toLL = null } = {}) {
   if (state.rec) return;
-  state.rec = { start: Date.now(), pts: [], dist: 0, byNav, fromName: usefulName(fromName), toName: usefulName(toName), weather: null };
+  state.rec = { start: Date.now(), pts: [], dist: 0, byNav, byGoogle, fromName: usefulName(fromName), toName: usefulName(toName), toLL, weather: null, est: [], estDist: 0 };
   startPedometer(); keepAwake(true);
   recLine = L.polyline([], { color: '#6a1b9a', weight: 4, opacity: .7, dashArray: '2 8' }).addTo(map);
+  persistRec();
   if (state.me && Date.now() - state.me.t < 30000) recPoint(state.me.ll, state.me.acc);
   updateRecUI(); recTimer = setInterval(updateRecUI, 1000);
   // 出発時の天気
@@ -84,14 +85,63 @@ function startRec({ byNav = false, fromName = null, toName = null } = {}) {
 }
 let recLine = null, recTimer = null;
 function recPoint(ll, acc) {
-  const r = state.rec; if (!r || acc > 35) return;
+  const r = state.rec; if (!r || acc > 35 || r.filling) return;
   const now = Date.now(), last = r.pts[r.pts.length - 1];
-  if (!last) { r.pts.push([ll[0], ll[1], now]); return; }
+  if (!last) { r.pts.push([ll[0], ll[1], now]); persistRec(); return; }
+  // 別アプリ（Googleマップ等）に切り替えていて位置が取れなかった間を、道に沿った推定でつなぐ
+  if (r.gapFrom != null) {
+    r.gapFrom = null;
+    if (hav(last, ll) > 40) { fillGap(last, ll, now); return; }
+  }
   const d = hav(last, ll), dt = (now - last[2]) / 1000;
   if (d < 6 || d / Math.max(dt, 1) > 4) return; // 静止中のブレ・GPSの飛びは除外
   r.pts.push([ll[0], ll[1], now]); r.dist += d;
   recLine && recLine.addLatLng(ll);
+  if (now - (r.savedAt || 0) > 10000) persistRec();
+  if (r.byGoogle && r.toLL && !r.nearGoal && hav(ll, r.toLL) < 40) { r.nearGoal = true; vibrate([200, 100, 200]); toast('目的地付近です。着いたら「記録を終了して保存」を押してください', 5000); }
 }
+async function fillGap(a, b, now) {
+  const r = state.rec; r.filling = true;
+  let coords = null;
+  if (navigator.onLine) {
+    try {
+      const res = await valhalla('route', { locations: [{ lat: a[0], lon: a[1] }, { lat: b[0], lon: b[1] }], costing: 'pedestrian', costing_options: { pedestrian: baseOpts() } });
+      coords = decodePolyline(res.trip.legs[0].shape);
+    } catch (e) { console.warn('gap route', e); }
+  }
+  if (!coords || coords.length < 2) coords = [[a[0], a[1]], b];
+  if (state.rec !== r) return;
+  const cum = cumDist(coords), total = cum[cum.length - 1] || 1, t0 = a[2];
+  const i0 = r.pts.length - 1;
+  for (let i = 1; i < coords.length; i++) r.pts.push([coords[i][0], coords[i][1], Math.round(t0 + (now - t0) * cum[i] / total)]);
+  r.pts[r.pts.length - 1] = [b[0], b[1], now];
+  r.est.push([i0, r.pts.length - 1]); r.dist += total; r.estDist += total;
+  if (recLine) recLine.setLatLngs(r.pts.map(p => [p[0], p[1]]));
+  r.filling = false; persistRec();
+  toast(`アプリを離れていた間の道（${fmtDist(total)}）を推定でつなぎました`, 3500);
+}
+/* 記録中の内容を端末に保存（ページが閉じられても続きから再開できるように） */
+function persistRec() {
+  const r = state.rec; if (!r) { localStorage.removeItem('sanpo.rec'); return; }
+  r.savedAt = Date.now();
+  try { localStorage.setItem('sanpo.rec', JSON.stringify({ ...r, filling: false })); } catch { }
+}
+document.addEventListener('visibilitychange', () => {
+  const r = state.rec; if (!r) return;
+  if (document.hidden) { r.hiddenAt = Date.now(); persistRec(); return; }
+  if (r.hiddenAt && Date.now() - r.hiddenAt > 15000) r.gapFrom = r.hiddenAt; // 戻ってきた最初の位置で間をつなぐ
+  r.hiddenAt = null;
+  if (r.byGoogle) toast('おかえりなさい。記録は続いています', 2500);
+});
+addEventListener('pagehide', persistRec);
+(function restoreRec() {
+  const saved = JSON.parse(localStorage.getItem('sanpo.rec') || 'null');
+  if (!saved || Date.now() - saved.start > 12 * 3600000) { localStorage.removeItem('sanpo.rec'); return; }
+  state.rec = { ...saved, byNav: false, filling: false, est: saved.est || [], estDist: saved.estDist || 0, gapFrom: saved.pts.length ? saved.savedAt : null };
+  recLine = L.polyline(saved.pts.map(p => [p[0], p[1]]), { color: '#6a1b9a', weight: 4, opacity: .7, dashArray: '2 8' }).addTo(map);
+  keepAwake(true);
+  setTimeout(() => { updateRecUI(); recTimer = setInterval(updateRecUI, 1000); toast('歩いた道の記録を再開しました'); }, 0);
+})();
 function updateRecUI() {
   const r = state.rec; $('#recPanel').hidden = !r || !!state.nav;
   $('#recBtn').classList.toggle('on', !!r); $('#recBtn').textContent = r ? '⏹' : '⏺';
@@ -102,7 +152,7 @@ function updateRecUI() {
 }
 async function finishRec() {
   const r = state.rec; if (!r) return;
-  state.rec = null; clearInterval(recTimer); stopPedometer();
+  state.rec = null; clearInterval(recTimer); stopPedometer(); localStorage.removeItem('sanpo.rec');
   if (recLine) { map.removeLayer(recLine); recLine = null; }
   if (!state.nav) keepAwake(false);
   updateRecUI();
@@ -114,6 +164,7 @@ async function finishRec() {
     fromLL: [first[0], first[1]], toLL: [last[0], last[1]],
     track: encodePolyline(r.pts.map(p => [p[0], p[1]]), 5), dist: Math.round(r.dist),
     steps: st.n, stepsMeasured: st.measured, kcal: kcalFor(r.dist, end - r.start), weather: r.weather,
+    est: r.est || [], estDist: Math.round(r.estDist || 0),
   };
   const a = loadLogs(); a.unshift(log);
   try { storeLogs(a); } catch { toast('保存容量がいっぱいです。古い記録を削除してください'); return; }
@@ -161,6 +212,7 @@ function showLog(l, fit = true) {
   logLayer.clearLayers(); routeLayer.clearLayers(); state.routes = []; compactSearch(false);
   L.polyline(track, { color: '#fff', weight: 9, opacity: .9 }).addTo(logLayer);
   L.polyline(track, { color: '#6a1b9a', weight: 6 }).addTo(logLayer);
+  for (const [i0, i1] of l.est || []) L.polyline(track.slice(i0, i1 + 1), { color: '#fff', weight: 4, dashArray: '6 8' }).addTo(logLayer).bindTooltip('推定でつないだ区間');
   L.marker(track[0], { icon: pinIcon('#1e88e5') }).addTo(logLayer).bindTooltip(`出発 ${hm(l.start)}`, { permanent: true, direction: 'top', offset: [0, -24] });
   L.marker(track[track.length - 1], { icon: pinIcon('#e53935') }).addTo(logLayer).bindTooltip(`到着 ${hm(l.end)}`, { permanent: true, direction: 'top', offset: [0, -24] });
   $('#sheet').hidden = true;
@@ -168,7 +220,7 @@ function showLog(l, fit = true) {
     <table class="logt">
       <tr><th>出発</th><td>${hm(l.start)}　${esc(l.fromName || '取得中…')}</td></tr>
       <tr><th>到着</th><td>${hm(l.end)}　${esc(l.toName || '取得中…')}</td></tr>
-      <tr><th>距離・時間</th><td>${fmtDist(l.dist)}・${dur(l.end - l.start)}</td></tr>
+      <tr><th>距離・時間</th><td>${fmtDist(l.dist)}・${dur(l.end - l.start)}${l.estDist ? `<br><small class="muted">うち${fmtDist(l.estDist)}はアプリを離れていた間の推定（白い点線）</small>` : ''}</td></tr>
       <tr><th>歩数</th><td>${l.steps.toLocaleString()}歩${l.stepsMeasured ? '' : '（距離からの推定）'}</td></tr>
       <tr><th>消費カロリー</th><td>約${l.kcal}kcal</td></tr>
       <tr><th>天気</th><td>${esc(weatherText(l.weather))}</td></tr>
@@ -210,4 +262,5 @@ $('#recBtn').onclick = () => {
   startRec({ fromName: null }); toast('歩いた道の記録を開始しました');
 };
 $('#recStop').onclick = () => finishRec();
+$('#recGoogle').onclick = () => openGoogleMaps(state.rec?.toLL ? { to: state.rec.toLL } : {});
 [['setHeight', 'height'], ['setWeight', 'weight']].forEach(([id, k]) => { const el = $('#' + id); el.value = settings[k]; el.onchange = () => { settings[k] = el.value; saveSettings(); }; });
