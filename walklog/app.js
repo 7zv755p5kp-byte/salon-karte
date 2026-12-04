@@ -82,12 +82,37 @@ async function placeName(ll) {
 
 /* ---------- Googleマップ ---------- */
 let gmap = null, gLoad = null, overlays = [], meMarker = null;
+/* Googleマップの読み込みエラーを、原因と直し方つきで画面に出す（iPhoneではコンソールが見られないため） */
+const GM_ERRORS = {
+  RefererNotAllowedMapError: ['このページのURLが、APIキーの「ウェブサイト」の制限に入っていません。', 'Google Cloud →「キーと認証情報」→ キーを開き、ウェブサイトに https://7zv755p5kp-byte.github.io/salon-karte/* を追加して保存。反映まで最大5分かかります。'],
+  ApiNotActivatedMapError: ['Maps JavaScript API が有効になっていません。', 'Google Cloud →「APIとサービス」→「ライブラリ」で Maps JavaScript API を検索して「有効にする」。'],
+  BillingNotEnabledMapError: ['お支払い（請求先アカウント）がこのプロジェクトに登録されていません。', 'Google Cloud →「お支払い」で請求先アカウントをプロジェクトにリンクしてください。'],
+  InvalidKeyMapError: ['APIキーが正しくありません。', 'キーをコピーし直して、⚙️設定に貼り付けてください（前後に空白が入らないように）。'],
+  ApiTargetBlockedMapError: ['APIキーの「APIの制限」で Maps JavaScript API が許可されていません。', 'Google Cloud →「キーと認証情報」→ キーを開き、APIの制限で Maps JavaScript API にチェックを入れて保存。'],
+  ExpiredKeyMapError: ['APIキーの期限が切れているか、削除されています。', '新しいキーを作って貼り付けてください。'],
+  DeletedApiProjectMapError: ['APIキーのプロジェクトが削除されています。', '新しいキーを作って貼り付けてください。'],
+};
+let gmErrShown = false;
+function showGmError(code) {
+  if (gmErrShown) return; gmErrShown = true;
+  const [why, fix] = GM_ERRORS[code] || ['Googleマップを読み込めませんでした。', '少し待ってから開き直すか、⚙️設定のAPIキーを確認してください。'];
+  const el = $('#mapErr'); el.hidden = false;
+  el.innerHTML = `<h2>⚠️ 地図を表示できません</h2><div>${esc(why)}</div><div class="muted" style="margin-top:6px">直し方：${esc(fix)}</div><div class="muted" style="margin-top:6px">エラーコード: ${esc(code || '不明')}</div>`;
+}
+['error', 'warn'].forEach(k => {
+  const orig = console[k].bind(console);
+  console[k] = (...args) => {
+    const m = String(args[0] ?? '').match(/Google Maps JavaScript API (?:error|warning): (\w+)/);
+    if (m && GM_ERRORS[m[1]]) showGmError(m[1]);
+    orig(...args);
+  };
+});
 function loadGoogle() {
   if (gLoad) return gLoad;
   if (!settings.key) return Promise.reject(new Error('nokey'));
   gLoad = new Promise((res, rej) => {
     window.__gmInit = res;
-    window.gm_authFailure = () => { toast('Google Maps のAPIキーが使えません。設定を確認してください', 6000); showNoKey(true); };
+    window.gm_authFailure = () => setTimeout(() => showGmError(null), 300);
     const s = document.createElement('script');
     s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(settings.key)}&v=weekly&language=ja&region=JP&loading=async&callback=__gmInit`;
     s.async = true; s.onerror = () => { gLoad = null; rej(new Error('load')); };
