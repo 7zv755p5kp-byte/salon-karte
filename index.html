@@ -484,7 +484,7 @@ const TPL={
   "頭・上":(x,W,H)=>{guide(x,W,()=>{x.ellipse(W*.5,H*.5,W*.3,H*.38,0,0,7);x.moveTo(W*.5,H*.12);x.lineTo(W*.5,H*.88);x.moveTo(W*.5+W*.04,H*.1);x.lineTo(W*.5,H*.04);x.lineTo(W*.5-W*.04,H*.1)})}
 };
 /* パーマロッド（太さごとに色分け） */
-const RODS=[[12,"#ff5fa2"],[11,"#f7922e"],[10,"#f7dc3a"],[9,"#a8d84a"],[8,"#1f6b3f"],[7,"#2f6fd6"],[6,"#f3cfae"],[5,"#f7a8c8"],[4,"#f0a500"],[3,"#7fd0ee"],[2,"#3fae5a"],[1,"#8e5cc8"],[0,"#ffffff"]]; // 番号が大きいほど太い
+const RODS=[[12,"#f9a6c9"],[11,"#f7922e"],[10,"#f7dc3a"],[9,"#a8d84a"],[8,"#1f6b3f"],[7,"#2f6fd6"],[6,"#f3cfae"],[5,"#e8337f"],[4,"#f0a500"],[3,"#7fd0ee"],[2,"#3fae5a"],[1,"#8e5cc8"],[0,"#ffffff"]]; // 番号が大きいほど太い
 const rodGeom=s=>({L:.15,T:.022+s.d*.0035});
 const rodHandle=s=>{const r=rodGeom(s).L/2+.05;return[s.x+Math.cos(s.a)*r,s.y+Math.sin(s.a)*r]};
 function drawRodSel(x,W,s){const g=rodGeom(s),h=rodHandle(s);
@@ -645,7 +645,7 @@ $("fab").onclick=()=>openCForm(null,$("q").value.trim());
 $("cBack").onclick=closeAll;$("cEdit").onclick=()=>openCForm(curC);
 window.addEventListener("resize",()=>{if($("dSheet").classList.contains("on")&&dp){$("dCv").style.height=$("dCv").getBoundingClientRect().width+"px";dp.size()}});
 /* ---------- 最新版の確認（ホーム画面のアプリが古いままにならないように） ---------- */
-const APP_VER="2026.12.09-5";
+const APP_VER="2026.12.09-6";
 $("ver").textContent=APP_VER;
 async function checkUpdate(){
   try{
