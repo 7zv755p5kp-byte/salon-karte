@@ -98,6 +98,10 @@ canvas{touch-action:none;display:block;background:#fff;border-radius:14px;border
 .tpl{display:flex;gap:6px;margin-bottom:10px;overflow-x:auto}
 .tpl button{flex:none;font-size:14px;border-radius:999px}
 .tpl button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#dRod.k{background:var(--acc);border-color:var(--acc);color:#fff}
+.tpl .rz{display:inline-flex;align-items:center;gap:6px;padding:0 12px}
+.tpl .rz i{display:inline-block;width:22px;border-radius:3px;border:1px solid rgba(0,0,0,.35)}
+.tpl .rz[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .tpl button.has::after{content:" ●";color:var(--acc)}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:30;padding:20px}
 .modal.on{display:flex}
@@ -203,6 +207,8 @@ canvas{touch-action:none;display:block;background:#fff;border-radius:14px;border
     <div class="tpl" id="dTpl"></div>
     <canvas id="dCv" aria-label="描画エリア"></canvas>
     <div class="tools" id="dColors"></div>
+    <div class="tools"><button id="dRod">パーマロッドを置く</button></div>
+    <div class="rods" id="dRods" hidden><p class="hint" style="margin:8px 2px 6px">太さを選んで、図をタップすると置けます。置きながら指を動かすと向きが変わります。</p><div class="tpl" id="dRodSz"></div></div>
     <div class="tools"><button id="dThin">細</button><button id="dThick">太</button><button id="dErase">消しゴム</button><button id="dUndo">戻す</button><button id="dClear">全部消す</button></div>
   </div>
 </section>
@@ -423,17 +429,22 @@ function shrink(file,max){return new Promise((res,rej)=>{const u=URL.createObjec
 
 /* ---------- 描画エンジン ---------- */
 function makePad(cv,opts){
-  const P={strokes:[],color:"#1d1b1a",width:opts.width||4,erase:false,bg:null};
+  const P={strokes:[],color:"#1d1b1a",width:opts.width||4,erase:false,bg:null,rod:null};
   let cur=null;
   const size=()=>{const r=cv.getBoundingClientRect(),dpr=Math.min(2,window.devicePixelRatio||1);cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr);redraw()};
   function redraw(){const x=cv.getContext("2d"),W=cv.width,H=cv.height;x.setTransform(1,0,0,1,0,0);x.fillStyle="#fff";x.fillRect(0,0,W,H);
     if(P.bg)P.bg(x,W,H);
-    for(const s of P.strokes){x.strokeStyle=s.erase?"#fff":s.color;x.lineWidth=s.w*W/400;x.lineCap="round";x.lineJoin="round";x.beginPath();
+    for(const s of P.strokes){if(s.type==="rod"){drawRod(x,W,s);continue}
+      x.strokeStyle=s.erase?"#fff":s.color;x.lineWidth=s.w*W/400;x.lineCap="round";x.lineJoin="round";x.beginPath();
       s.pts.forEach(([px,py],i)=>{const X=px*W,Y=py*H;i?x.lineTo(X,Y):x.moveTo(X,Y)});if(s.pts.length===1)x.lineTo(s.pts[0][0]*W+.1,s.pts[0][1]*H);x.stroke()}
     if(P.bg&&P.strokes.some(s=>s.erase))P.bg(x,W,H,true)}
   const pt=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]};
-  cv.addEventListener("pointerdown",e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);cur={pts:[pt(e)],color:P.color,w:P.erase?P.width*4:P.width,erase:P.erase};P.strokes.push(cur);redraw()});
-  cv.addEventListener("pointermove",e=>{if(!cur)return;e.preventDefault();for(const ev of (e.getCoalescedEvents?e.getCoalescedEvents():[e]))cur.pts.push(pt(ev));redraw()});
+  cv.addEventListener("pointerdown",e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);
+    if(P.rod){const[px,py]=pt(e);cur={type:"rod",x:px,y:py,a:0,d:P.rod,sx:px,sy:py};P.strokes.push(cur);redraw();return}
+    cur={pts:[pt(e)],color:P.color,w:P.erase?P.width*4:P.width,erase:P.erase};P.strokes.push(cur);redraw()});
+  cv.addEventListener("pointermove",e=>{if(!cur)return;e.preventDefault();
+    if(cur.type==="rod"){const[px,py]=pt(e),dx=px-cur.sx,dy=py-cur.sy;if(Math.hypot(dx,dy)>.03){const st=Math.PI/12;cur.a=Math.round(Math.atan2(dy,dx)/st)*st}redraw();return}
+for(const ev of (e.getCoalescedEvents?e.getCoalescedEvents():[e]))cur.pts.push(pt(ev));redraw()});
   const end=()=>{cur=null;opts.onChange&&opts.onChange()};
   cv.addEventListener("pointerup",end);cv.addEventListener("pointercancel",end);
   P.size=size;P.redraw=redraw;P.undo=()=>{P.strokes.pop();redraw()};P.clear=()=>{P.strokes=[];redraw()};
@@ -448,6 +459,19 @@ const TPL={
   "頭・後ろ":(x,W,H)=>{guide(x,W,()=>{x.ellipse(W*.5,H*.45,W*.3,H*.36,0,0,7);x.moveTo(W*.38,H*.8);x.lineTo(W*.38,H*.98);x.moveTo(W*.62,H*.8);x.lineTo(W*.62,H*.98);x.moveTo(W*.5,H*.1);x.lineTo(W*.5,H*.8)})},
   "頭・上":(x,W,H)=>{guide(x,W,()=>{x.ellipse(W*.5,H*.5,W*.3,H*.38,0,0,7);x.moveTo(W*.5,H*.12);x.lineTo(W*.5,H*.88);x.moveTo(W*.5+W*.04,H*.1);x.lineTo(W*.5,H*.04);x.lineTo(W*.5-W*.04,H*.1)})}
 };
+/* パーマロッド（太さごとに色分け） */
+const RODS=[[8,"#f2d64b"],[10,"#f39a3d"],[12,"#e45a5a"],[14,"#e46fa8"],[16,"#9a6ad0"],[18,"#4a7fdc"],[20,"#35aec4"],[23,"#4bb36d"],[26,"#a9b83c"],[30,"#9b7550"]];
+function drawRod(x,W,s){
+  const col=(RODS.find(r=>r[0]===s.d)||RODS[5])[1],L=W*.15,T=W*(.02+s.d*.0016);
+  x.save();x.translate(s.x*W,s.y*W);x.rotate(s.a);
+  x.fillStyle=col;x.strokeStyle="rgba(0,0,0,.55)";x.lineWidth=W/400;
+  x.beginPath();x.roundRect(-L/2,-T/2,L,T,T*.35);x.fill();x.stroke();
+  x.strokeStyle="rgba(0,0,0,.4)";x.lineWidth=W/300;x.beginPath();
+  for(const k of[-.38,.38]){x.moveTo(L*k,-T/2);x.lineTo(L*k,T/2)}x.stroke();
+  x.rotate(-s.a);x.fillStyle="#1d1b1a";x.font=`700 ${Math.max(W*.026,T*.62)}px "Inter Tight",sans-serif`;x.textAlign="center";x.textBaseline="middle";
+  x.lineWidth=W/150;x.strokeStyle="rgba(255,255,255,.85)";x.strokeText(s.d,0,0);x.fillText(s.d,0,0);
+  x.restore();
+}
 function guide(x,W,path){x.save();x.strokeStyle="#c9c2bc";x.lineWidth=W/220;x.setLineDash([W/60,W/90]);x.beginPath();path();x.stroke();x.restore()}
 const COLORS=["#1d1b1a","#c81e4b","#1f5fbf","#d98a00","#2a8a4a"];
 let dp=null,dTpl="頭・正面",dStrokes={};
@@ -458,14 +482,19 @@ function openDraw(){
   $("dSheet").classList.add("on");
   const cv=$("dCv");cv.style.height=Math.min(cv.parentElement.clientWidth-32,560)+"px";
   if(!dp)dp=makePad(cv,{width:3,onChange:()=>markTpl()});
-  dStrokes={};dp.strokes=[];dp.erase=false;$("dErase").classList.remove("k");dp.bg=TPL[dTpl];markTpl();
+  dStrokes={};dp.strokes=[];dp.erase=false;$("dErase").classList.remove("k");setRod(false);dp.bg=TPL[dTpl];markTpl();
   requestAnimationFrame(()=>{cv.style.height=cv.getBoundingClientRect().width+"px";dp.size()});
 }
 $("vDraw").onclick=openDraw;
 $("dTpl").onclick=e=>{const b=e.target.closest("button");if(!b||b.dataset.t===dTpl)return;dStrokes[dTpl]=dp.strokes;dTpl=b.dataset.t;dp.strokes=dStrokes[dTpl]||[];$("dTpl").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));dp.bg=TPL[dTpl];dp.redraw();markTpl()};
-$("dColors").onclick=e=>{const b=e.target.closest("button");if(!b)return;dp.color=b.dataset.c;dp.erase=false;$("dErase").classList.remove("k");$("dColors").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))};
-$("dThin").onclick=()=>{dp.width=2.5;toast("細いペン")};$("dThick").onclick=()=>{dp.width=7;toast("太いペン")};
-$("dErase").onclick=()=>{dp.erase=!dp.erase;$("dErase").classList.toggle("k",dp.erase)};
+$("dColors").onclick=e=>{const b=e.target.closest("button");if(!b)return;setRod(false);dp.color=b.dataset.c;dp.erase=false;$("dErase").classList.remove("k");$("dColors").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))};
+let rodSz=16;
+$("dRodSz").innerHTML=RODS.map(([d,c])=>`<button class="rz" data-d="${d}" aria-pressed="${d===rodSz}"><i style="background:${c};height:${6+d*.45}px"></i>${d}</button>`).join("");
+function setRod(on){dp.rod=on?rodSz:null;$("dRod").classList.toggle("k",on);$("dRods").hidden=!on;if(on){dp.erase=false;$("dErase").classList.remove("k")}}
+$("dRod").onclick=()=>setRod(!dp.rod);
+$("dRodSz").onclick=e=>{const b=e.target.closest("button");if(!b)return;rodSz=+b.dataset.d;$("dRodSz").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));setRod(true)};
+$("dThin").onclick=()=>{setRod(false);dp.width=2.5;toast("細いペン")};$("dThick").onclick=()=>{setRod(false);dp.width=7;toast("太いペン")};
+$("dErase").onclick=()=>{setRod(false);dp.erase=!dp.erase;$("dErase").classList.toggle("k",dp.erase)};
 $("dUndo").onclick=()=>{dp.undo();markTpl()};$("dClear").onclick=()=>{dp.clear();markTpl()};
 $("dCancel").onclick=()=>$("dSheet").classList.remove("on");
 $("dSave").onclick=()=>{dStrokes[dTpl]=dp.strokes;
@@ -581,7 +610,7 @@ $("fab").onclick=()=>openCForm(null,$("q").value.trim());
 $("cBack").onclick=closeAll;$("cEdit").onclick=()=>openCForm(curC);
 window.addEventListener("resize",()=>{if($("dSheet").classList.contains("on")&&dp){$("dCv").style.height=$("dCv").getBoundingClientRect().width+"px";dp.size()}});
 /* ---------- 最新版の確認（ホーム画面のアプリが古いままにならないように） ---------- */
-const APP_VER="2026.12.09-2";
+const APP_VER="2026.12.09-3";
 $("ver").textContent=APP_VER;
 async function checkUpdate(){
   try{
