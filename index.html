@@ -110,6 +110,16 @@ canvas{touch-action:none;display:block;background:#fff;border-radius:14px;border
 .bk p{font-size:14px;color:var(--mute);margin:0 0 12px}
 .bk.due{box-shadow:inset 0 0 0 2px var(--acc)}.bk.due p b{color:var(--acc)}
 .note{font-size:13px;color:var(--mute);text-align:center;margin:18px 0 0}
+.it{display:grid;grid-template-columns:1fr 64px 104px 40px;gap:6px;margin-bottom:6px;align-items:center}
+.it input{padding:9px 8px}
+.it button{width:40px;padding:0;min-height:40px;border-radius:50%}
+.ithd{display:grid;grid-template-columns:1fr 64px 104px 40px;gap:6px;font-size:12px;color:var(--mute);margin:0 2px 4px}
+.items{margin:0;padding:0}.items li{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+.items li span{color:var(--mute);white-space:nowrap}
+.buy{background:var(--card);border-radius:14px;padding:4px 14px;margin-bottom:12px}
+.buy li{display:grid;grid-template-columns:auto 1fr auto;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);align-items:baseline}
+.buy li:last-child{border:0}.buy .bd{font-size:13px;color:var(--mute);white-space:nowrap}.buy .bp{white-space:nowrap}
+.buy .sum{display:flex;justify-content:space-between;font-weight:700}
 </style>
 </head>
 <body>
@@ -170,7 +180,12 @@ canvas{touch-action:none;display:block;background:#fff;border-radius:14px;border
     <label for="v_drug">薬剤・配合</label><div class="withtools" data-f="v_drug"><textarea id="v_drug" placeholder="例：アッシュ8 : 6% = 1 : 1、放置20分"></textarea></div>
     <label for="v_result">結果・お客様の反応</label><div class="withtools" data-f="v_result"><textarea id="v_result" placeholder="例：色味とても満足。根元やや明るめ"></textarea></div>
     <label for="v_next">次回の提案</label><div class="withtools" data-f="v_next"><input id="v_next" placeholder="例：6週間後にリタッチ"></div>
-    <label for="v_price">料金（円）</label><input id="v_price" type="number" inputmode="numeric" min="0">
+    <label for="v_price">施術料金（円）</label><input id="v_price" type="number" inputmode="numeric" min="0">
+    <label>お買い上げ商品（シャンプー・トリートメントなど）</label>
+    <div class="ithd" id="vItHd"><span>商品名</span><span>個数</span><span>単価（円）</span><span></span></div>
+    <div id="v_items"></div>
+    <button type="button" id="vItAdd" style="width:100%">＋ 商品を追加</button>
+    <datalist id="prodList"></datalist>
     <label>図・写真</label>
     <div class="row2" style="margin:0"><button type="button" id="vDraw" class="k">図を描く</button><button type="button" id="vPhoto">写真を追加</button></div>
     <input type="file" id="vFile" accept="image/*" hidden>
@@ -253,6 +268,8 @@ async function init(){
 }
 
 /* ---------- 一覧 ---------- */
+const itemsOf=v=>(v.items||[]).filter(x=>x&&x.name);
+const itemsSum=v=>itemsOf(v).reduce((s,x)=>s+(+x.price||0)*(+x.qty||1),0);
 const vOf=cid=>visits.filter(v=>v.cid===cid).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.at||0)-(a.at||0));
 function subTxt(){const n=customers.length,t=visits.filter(v=>v.date===today()).length;return n?`お客様 ${n}名・今日の来店 ${t}件`:"まだお客様が登録されていません"}
 function render(){
@@ -267,14 +284,14 @@ function render(){
   if(!rows.length){$("list").innerHTML=`<li class="empty"><p>見つかりませんでした。</p><button id="addQ" class="a">「${esc($("q").value)}」さんを新しく登録</button></li>`;$("addQ").onclick=()=>openCForm(null,$("q").value);return}
   $("list").innerHTML=rows.map(({c,last})=>`<li class="c" data-id="${esc(c.id)}" tabindex="0">
     <div class="av">${esc((c.name||"?").trim().charAt(0))}</div>
-    <div><div class="n">${esc(c.name)}</div><div class="m">${last?esc((last.menu||[]).join("・")||last.detail||"記録あり"):"来店記録なし"}</div></div>
+    <div><div class="n">${esc(c.name)}</div><div class="m">${last?esc((last.menu||[]).join("・")||last.detail||(itemsOf(last).length?"商品購入":"記録あり")):"来店記録なし"}</div></div>
     <div class="d">${last?`<b>${esc(agoTxt(daysAgo(last.date)))}</b>${esc(fmtD(last.date))}`:""}</div></li>`).join("");
 }
 async function addSample(){
   const d=n=>{const x=new Date();x.setDate(x.getDate()-n);return ymd(x)};
   const cid=uid();
   await putDoc(cid,{kind:"customer",name:"サンプル 山田花子",kana:"さんぷる やまだはなこ",birth:"",note:"頭皮が敏感。ジアミンでかゆみ歴あり（サンプル）",at:Date.now()});
-  await putDoc(uid(),{kind:"visit",cid,date:d(42),menu:["カット","カラー"],detail:"肩下5cmカット、顔周りレイヤー",drug:"ノンジアミン ベージュ7 : 3% = 1 : 1.5\n放置25分",result:"赤みが抜けて満足。次はもう少し明るくしたい",next:"6週間後にリタッチ",price:12100,imgs:[],at:Date.now()});
+  await putDoc(uid(),{kind:"visit",cid,date:d(42),menu:["カット","カラー"],detail:"肩下5cmカット、顔周りレイヤー",drug:"ノンジアミン ベージュ7 : 3% = 1 : 1.5\n放置25分",result:"赤みが抜けて満足。次はもう少し明るくしたい",next:"6週間後にリタッチ",price:12100,items:[{name:"カラーケア シャンプー（サンプル）",qty:1,price:3300}],imgs:[],at:Date.now()});
   await putDoc(uid(),{kind:"visit",cid,date:d(3),menu:["カラー","トリートメント"],detail:"根元リタッチ",drug:"ノンジアミン ベージュ8 : 3% = 1 : 1.5\n放置25分",result:"前回より明るく、なじみも良い",next:"",price:9900,imgs:[],at:Date.now()});
 }
 
@@ -283,19 +300,22 @@ function openCustomer(id,refresh){
   const c=customers.find(x=>x.id===id);if(!c){closeAll();return}
   curC=id;$("cTitle").textContent=c.name;
   const vs=vOf(id),last=vs[0];
-  const total=vs.reduce((s,v)=>s+(+v.price||0),0);
+  const total=vs.reduce((s,v)=>s+(+v.price||0)+itemsSum(v),0);
+  const buys=vs.flatMap(v=>itemsOf(v).map(x=>({...x,date:v.date}))),buyTotal=buys.reduce((s,x)=>s+(+x.price||0)*(+x.qty||1),0);
   $("cBody").innerHTML=`
     <p class="big">${esc(c.name)}</p><p class="sub">${esc(c.kana||"")}</p>
     <div class="kv"><div><b class="num">${vs.length}</b><span>来店回数</span></div><div><b>${esc(agoTxt(last?daysAgo(last.date):null))}</b><span>前回来店</span></div><div><b class="num">${total?total.toLocaleString():"—"}</b><span>累計(円)</span></div></div>
     ${c.note?`<div class="warn"><small>注意事項・お好み</small>${esc(c.note)}</div>`:""}
     <div class="row2"><button class="a" id="vNew">＋ 今日の来店を記録</button>${last?`<button id="vCopy">前回をコピー</button>`:""}</div>
     ${c.birth?`<div class="info"><div><span>誕生日</span>${esc(fmtD(c.birth).replace(/^\d+年/,""))}</div></div>`:""}
+    ${buys.length?`<h3>商品購入履歴</h3><ul class="buy">${buys.map(x=>`<li><span class="bd">${esc(fmtD(x.date))}</span><span>${esc(x.name)}${(+x.qty||1)>1?" ×"+(+x.qty):""}</span><span class="bp num">${x.price?((+x.price)*(+x.qty||1)).toLocaleString()+"円":""}</span></li>`).join("")}<li class="sum"><span></span><span>合計 ${buys.length}点</span><span class="num">${buyTotal.toLocaleString()}円</span></li></ul>`:""}
     <h3>来店記録</h3>
     ${vs.length?vs.map(v=>`<div class="v">
       <button class="ed" data-ev="${esc(v.id)}">編集</button>
-      <div class="dt"><b>${esc(fmtD(v.date))}</b><span>${esc(agoTxt(daysAgo(v.date)))}${v.price?"・"+(+v.price).toLocaleString()+"円":""}</span></div>
+      <div class="dt"><b>${esc(fmtD(v.date))}</b><span>${esc(agoTxt(daysAgo(v.date)))}${(+v.price||0)+itemsSum(v)?"・"+((+v.price||0)+itemsSum(v)).toLocaleString()+"円":""}</span></div>
       ${(v.menu||[]).length?`<div class="tags">${v.menu.map(m=>`<span class="tag">${esc(m)}</span>`).join("")}</div>`:""}
       ${[["施術内容",v.detail],["薬剤・配合",v.drug],["結果・反応",v.result],["次回の提案",v.next]].filter(x=>x[1]).map(([k,t])=>`<div class="fld"><small>${k}</small><p>${esc(t)}</p></div>`).join("")}
+      ${itemsOf(v).length?`<div class="fld"><small>お買い上げ商品</small><ul class="items">${itemsOf(v).map(x=>`<li>${esc(x.name)}${(+x.qty||1)>1?" ×"+(+x.qty):""}<span>${x.price?((+x.price)*(+x.qty||1)).toLocaleString()+"円":""}</span></li>`).join("")}</ul></div>`:""}
       ${(v.imgs||[]).length?`<div class="thumbs">${v.imgs.map(i=>`<div class="ph" data-img="${esc(i)}"></div>`).join("")}</div>`:""}
     </div>`).join(""):`<div class="empty"><p>まだ来店記録がありません。</p></div>`}`;
   loadThumbs($("cBody"));
@@ -341,11 +361,13 @@ $("cfDel").onclick=()=>{const c=customers.find(x=>x.id===editC);if(!c)return;
 $("v_menu").innerHTML=MENUS.map(m=>`<button type="button" aria-pressed="false" data-m="${m}">${m}</button>`).join("");
 $("v_menu").onclick=e=>{const b=e.target.closest("button");if(b)b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true")};
 function openVForm(id,copyFrom){
-  editV=id;const v=id?visits.find(x=>x.id===id):(copyFrom?{...copyFrom,date:today(),result:"",next:"",price:copyFrom.price,imgs:[]}:{date:today(),menu:[]});
+  editV=id;const v=id?visits.find(x=>x.id===id):(copyFrom?{...copyFrom,date:today(),result:"",next:"",price:copyFrom.price,items:[],imgs:[]}:{date:today(),menu:[]});
   $("v_date").value=v.date||today();
   ["detail","drug","result","next"].forEach(k=>$("v_"+k).value=v[k]||"");$("v_price").value=v.price||"";
   $("v_menu").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",(v.menu||[]).includes(b.dataset.m)));
   vImgs=(v.imgs||[]).map(i=>({id:i}));drawVThumbs();
+  $("v_items").innerHTML="";itemsOf(v).forEach(addItemRow);
+  showItHd();fillProdList();
   $("vfTitle").textContent=id?"来店記録の編集":copyFrom?"前回をコピーして記録":"来店記録";
   $("vfDelWrap").style.display=id?"":"none";
   $("vfSheet").classList.add("on");$("vfSheet").scrollTop=0;
@@ -356,6 +378,20 @@ async function drawVThumbs(){
     if(data&&ph){const im=document.createElement("img");im.src=data;im.alt="図・写真";im.onclick=()=>view(data);ph.replaceWith(im)}}
 }
 $("vThumbs").onclick=e=>{const b=e.target.closest("[data-rm]");if(b){vImgs.splice(+b.dataset.rm,1);drawVThumbs()}};
+function addItemRow(x){
+  const d=document.createElement("div");d.className="it";
+  d.innerHTML=`<input class="in" list="prodList" placeholder="例：シャンプー" autocomplete="off" aria-label="商品名"><input class="iq" type="number" inputmode="numeric" min="1" aria-label="個数"><input class="ip" type="number" inputmode="numeric" min="0" aria-label="単価（円）"><button type="button" aria-label="この商品を消す">×</button>`;
+  d.querySelector(".in").value=x?.name||"";d.querySelector(".iq").value=x?.qty||1;d.querySelector(".ip").value=x?.price||"";
+  $("v_items").append(d);return d;
+}
+function showItHd(){$("vItHd").style.display=$("v_items").children.length?"":"none"}
+function lastPrices(){const m=new Map();[...visits].sort((a,b)=>(a.date||"").localeCompare(b.date||"")).forEach(v=>itemsOf(v).forEach(x=>m.set(x.name,+x.price||0)));return m}
+function fillProdList(){$("prodList").innerHTML=[...lastPrices().keys()].map(n=>`<option value="${esc(n)}">`).join("")}
+$("vItAdd").onclick=()=>{const d=addItemRow();showItHd();d.querySelector(".in").focus()};
+$("v_items").addEventListener("click",e=>{const b=e.target.closest("button");if(b){b.parentElement.remove();showItHd()}});
+$("v_items").addEventListener("change",e=>{if(!e.target.classList.contains("in"))return;
+  const p=lastPrices().get(e.target.value.trim()),ip=e.target.parentElement.querySelector(".ip");if(p&&!ip.value)ip.value=p});
+const readItems=()=>[...$("v_items").children].map(d=>({name:d.querySelector(".in").value.trim(),qty:Math.max(1,+d.querySelector(".iq").value||1),price:+d.querySelector(".ip").value||0})).filter(x=>x.name);
 async function saveV(){
   const menu=[...$("v_menu").querySelectorAll('[aria-pressed="true"]')].map(b=>b.dataset.m);
   const base=editV?visits.find(x=>x.id===editV):{kind:"visit",cid:curC,at:Date.now()};
@@ -365,7 +401,7 @@ async function saveV(){
     const ids=[];
     for(const m of vImgs){if(m.id)ids.push(m.id);else{const iid="img"+uid();await putDoc(iid,{kind:"img",cid:base.cid,data:m.data,at:Date.now()});imgCache.set(iid,m.data);ids.push(iid)}}
     for(const old of base.imgs||[])if(!ids.includes(old))await delDoc(old);
-    const doc={...base,date:$("v_date").value||today(),menu,detail:$("v_detail").value.trim(),drug:$("v_drug").value.trim(),result:$("v_result").value.trim(),next:$("v_next").value.trim(),price:+$("v_price").value||0,imgs:ids};delete doc.id;
+    const doc={...base,date:$("v_date").value||today(),menu,detail:$("v_detail").value.trim(),drug:$("v_drug").value.trim(),result:$("v_result").value.trim(),next:$("v_next").value.trim(),price:+$("v_price").value||0,items:readItems(),imgs:ids};delete doc.id;
     await putDoc(id,doc);$("vfSheet").classList.remove("on");toast("保存しました");openCustomer(doc.cid,true);
   }catch(e){}
   $("vfSave").disabled=false;$("vfSave").textContent="保存";
