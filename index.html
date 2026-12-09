@@ -451,11 +451,11 @@ function makePad(cv,opts){
     if(Math.abs(u)<g.L/2+.02&&Math.abs(v)<g.T/2+.025)return s}return null}
   function hitHandle([px,py]){const s=P.sel;if(!s||!P.strokes.includes(s))return false;const h=rodHandle(s);return Math.hypot(px-h[0],py-h[1])<.05}
   cv.addEventListener("pointerdown",e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);save();const p=pt(e);
-    if(P.rod){
+    if(P.rod!=null){
       if(hitHandle(p)){cur={k:"rot",s:P.sel}}
       else{const h=hitRod(p);
         if(h){P.sel=h;cur={k:"move",s:h,ox:p[0]-h.x,oy:p[1]-h.y}}
-        else{const r={type:"rod",x:p[0],y:p[1],a:0,d:P.rod};P.strokes.push(r);P.sel=r;cur={k:"new",s:r,sx:p[0],sy:p[1]}}}
+        else{const r={type:"rod",x:p[0],y:p[1],a:0,d:P.rod};P.strokes.push(r);P.sel=null;cur={k:"new",s:r,sx:p[0],sy:p[1]}}}
       redraw();opts.onSel&&opts.onSel(P.sel);return}
     P.sel=null;cur={pts:[p],color:P.color,w:P.erase?P.width*4:P.width,erase:P.erase};P.strokes.push(cur);redraw()});
   cv.addEventListener("pointermove",e=>{if(!cur)return;e.preventDefault();const p=pt(e);
@@ -484,8 +484,8 @@ const TPL={
   "頭・上":(x,W,H)=>{guide(x,W,()=>{x.ellipse(W*.5,H*.5,W*.3,H*.38,0,0,7);x.moveTo(W*.5,H*.12);x.lineTo(W*.5,H*.88);x.moveTo(W*.5+W*.04,H*.1);x.lineTo(W*.5,H*.04);x.lineTo(W*.5-W*.04,H*.1)})}
 };
 /* パーマロッド（太さごとに色分け） */
-const RODS=[[8,"#f2d64b"],[10,"#f39a3d"],[12,"#e45a5a"],[14,"#e46fa8"],[16,"#9a6ad0"],[18,"#4a7fdc"],[20,"#35aec4"],[23,"#4bb36d"],[26,"#a9b83c"],[30,"#9b7550"]];
-const rodGeom=s=>({L:.15,T:.02+s.d*.0016});
+const RODS=[[12,"#ff5fa2"],[11,"#f7922e"],[10,"#f7dc3a"],[9,"#a8d84a"],[8,"#1f6b3f"],[7,"#2f6fd6"],[6,"#f3cfae"],[5,"#f7a8c8"],[4,"#f0a500"],[3,"#7fd0ee"],[2,"#3fae5a"],[1,"#8e5cc8"],[0,"#ffffff"]]; // 番号が大きいほど太い
+const rodGeom=s=>({L:.15,T:.022+s.d*.0035});
 const rodHandle=s=>{const r=rodGeom(s).L/2+.05;return[s.x+Math.cos(s.a)*r,s.y+Math.sin(s.a)*r]};
 function drawRodSel(x,W,s){const g=rodGeom(s),h=rodHandle(s);
   x.save();x.translate(s.x*W,s.y*W);x.rotate(s.a);x.strokeStyle="#b0255a";x.lineWidth=W/220;x.setLineDash([W/80,W/120]);
@@ -494,7 +494,7 @@ function drawRodSel(x,W,s){const g=rodGeom(s),h=rodHandle(s);
   x.fillStyle="#fff";x.lineWidth=W/200;x.beginPath();x.arc(h[0]*W,h[1]*W,W*.022,0,7);x.fill();x.stroke();
   x.fillStyle="#b0255a";x.font=`700 ${W*.028}px sans-serif`;x.textAlign="center";x.textBaseline="middle";x.fillText("↻",h[0]*W,h[1]*W+W*.002);x.restore()}
 function drawRod(x,W,s){
-  const g=rodGeom(s),col=(RODS.find(r=>r[0]===s.d)||RODS[5])[1],L=W*g.L,T=W*g.T;
+  const g=rodGeom(s),col=(RODS.find(r=>r[0]===s.d)||RODS[6])[1],L=W*g.L,T=W*g.T;
   x.save();x.translate(s.x*W,s.y*W);x.rotate(s.a);
   x.fillStyle=col;x.strokeStyle="rgba(0,0,0,.55)";x.lineWidth=W/400;
   x.beginPath();x.roundRect(-L/2,-T/2,L,T,T*.35);x.fill();x.stroke();
@@ -520,14 +520,14 @@ function openDraw(){
 $("vDraw").onclick=openDraw;
 $("dTpl").onclick=e=>{const b=e.target.closest("button");if(!b||b.dataset.t===dTpl)return;dStrokes[dTpl]=dp.strokes;dTpl=b.dataset.t;dp.reset(dStrokes[dTpl]||[]);$("dTpl").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));dp.bg=TPL[dTpl];dp.redraw();markTpl()};
 $("dColors").onclick=e=>{const b=e.target.closest("button");if(!b)return;setRod(false);dp.color=b.dataset.c;dp.erase=false;$("dErase").classList.remove("k");$("dColors").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))};
-let rodSz=16;
-$("dRodSz").innerHTML=RODS.map(([d,c])=>`<button class="rz" data-d="${d}" aria-pressed="${d===rodSz}"><i style="background:${c};height:${6+d*.45}px"></i>${d}</button>`).join("");
+let rodSz=6;
+$("dRodSz").innerHTML=RODS.map(([d,c])=>`<button class="rz" data-d="${d}" aria-pressed="${d===rodSz}"><i style="background:${c};height:${6+d*1.2}px"></i>${d}</button>`).join("");
 function onRodSel(s){$("dSelActs").hidden=!s;if(s){rodSz=s.d;$("dRodSz").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",+x.dataset.d===s.d))}}
 $("dRodDel").onclick=()=>{const s=dp.sel;if(!s)return;dp.edit(()=>{dp.strokes=dp.strokes.filter(x=>x!==s)});dp.sel=null;dp.redraw();onRodSel(null)};
 $("dRodDone").onclick=()=>{dp.sel=null;dp.redraw();onRodSel(null)};
 function setRod(on){dp.rod=on?rodSz:null;if(!on&&dp.sel){dp.sel=null;dp.redraw();onRodSel(null)}$("dRod").classList.toggle("k",on);$("dRods").hidden=!on;if(on){dp.erase=false;$("dErase").classList.remove("k")}}
-$("dRod").onclick=()=>setRod(!dp.rod);
-$("dRodSz").onclick=e=>{const b=e.target.closest("button");if(!b)return;rodSz=+b.dataset.d;if(dp.sel&&dp.rod){const s=dp.sel;dp.edit(()=>{s.d=rodSz})}$("dRodSz").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));setRod(true)};
+$("dRod").onclick=()=>setRod(dp.rod==null);
+$("dRodSz").onclick=e=>{const b=e.target.closest("button");if(!b)return;rodSz=+b.dataset.d;if(dp.sel&&dp.rod!=null){const s=dp.sel;dp.edit(()=>{s.d=rodSz})}$("dRodSz").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));setRod(true)};
 $("dThin").onclick=()=>{setRod(false);dp.width=2.5;toast("細いペン")};$("dThick").onclick=()=>{setRod(false);dp.width=7;toast("太いペン")};
 $("dErase").onclick=()=>{setRod(false);dp.erase=!dp.erase;$("dErase").classList.toggle("k",dp.erase)};
 $("dUndo").onclick=()=>{dp.undo();markTpl()};$("dClear").onclick=()=>{dp.clear();markTpl()};
@@ -645,7 +645,7 @@ $("fab").onclick=()=>openCForm(null,$("q").value.trim());
 $("cBack").onclick=closeAll;$("cEdit").onclick=()=>openCForm(curC);
 window.addEventListener("resize",()=>{if($("dSheet").classList.contains("on")&&dp){$("dCv").style.height=$("dCv").getBoundingClientRect().width+"px";dp.size()}});
 /* ---------- 最新版の確認（ホーム画面のアプリが古いままにならないように） ---------- */
-const APP_VER="2026.12.09-4";
+const APP_VER="2026.12.09-5";
 $("ver").textContent=APP_VER;
 async function checkUpdate(){
   try{
