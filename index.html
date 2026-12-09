@@ -24,6 +24,7 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#161414;--card:#221f1f;--ink:#f1eeeb;--mute:#a59d97;--line:#34302e;--acc:#e2588c;--accbg:#3a2029;--chip:#2c2827}}
 :root[data-theme=dark]{color-scheme:dark;--bg:#161414;--card:#221f1f;--ink:#f1eeeb;--mute:#a59d97;--line:#34302e;--acc:#e2588c;--accbg:#3a2029;--chip:#2c2827}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 .num{font-family:"Inter Tight","Zen Kaku Gothic New",sans-serif;font-weight:700;font-variant-numeric:tabular-nums}
 .wrap{max-width:640px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 16px calc(120px + env(safe-area-inset-bottom))}
@@ -208,7 +209,8 @@ canvas{touch-action:none;display:block;background:#fff;border-radius:14px;border
     <canvas id="dCv" aria-label="描画エリア"></canvas>
     <div class="tools" id="dColors"></div>
     <div class="tools"><button id="dRod">パーマロッドを置く</button></div>
-    <div class="rods" id="dRods" hidden><p class="hint" style="margin:8px 2px 6px">太さを選んで、図をタップすると置けます。置きながら指を動かすと向きが変わります。</p><div class="tpl" id="dRodSz"></div></div>
+    <div class="rods" id="dRods" hidden><p class="hint" style="margin:8px 2px 6px">太さを選んで図をタップすると置けます。置いたロッドは指で押さえて動かせます。<b>↻</b>の丸を回すと向きが変わります。</p><div class="tpl" id="dRodSz"></div>
+      <div class="row2" id="dSelActs" hidden style="margin:8px 0 0"><button id="dRodDel">このロッドを消す</button><button id="dRodDone">選択をやめる</button></div></div>
     <div class="tools"><button id="dThin">細</button><button id="dThick">太</button><button id="dErase">消しゴム</button><button id="dUndo">戻す</button><button id="dClear">全部消す</button></div>
   </div>
 </section>
@@ -429,25 +431,47 @@ function shrink(file,max){return new Promise((res,rej)=>{const u=URL.createObjec
 
 /* ---------- 描画エンジン ---------- */
 function makePad(cv,opts){
-  const P={strokes:[],color:"#1d1b1a",width:opts.width||4,erase:false,bg:null,rod:null};
-  let cur=null;
+  const P={strokes:[],color:"#1d1b1a",width:opts.width||4,erase:false,bg:null,rod:null,sel:null,hist:[]};
+  let cur=null,snap=null;
   const size=()=>{const r=cv.getBoundingClientRect(),dpr=Math.min(2,window.devicePixelRatio||1);cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr);redraw()};
   function redraw(){const x=cv.getContext("2d"),W=cv.width,H=cv.height;x.setTransform(1,0,0,1,0,0);x.fillStyle="#fff";x.fillRect(0,0,W,H);
     if(P.bg)P.bg(x,W,H);
     for(const s of P.strokes){if(s.type==="rod"){drawRod(x,W,s);continue}
       x.strokeStyle=s.erase?"#fff":s.color;x.lineWidth=s.w*W/400;x.lineCap="round";x.lineJoin="round";x.beginPath();
       s.pts.forEach(([px,py],i)=>{const X=px*W,Y=py*H;i?x.lineTo(X,Y):x.moveTo(X,Y)});if(s.pts.length===1)x.lineTo(s.pts[0][0]*W+.1,s.pts[0][1]*H);x.stroke()}
-    if(P.bg&&P.strokes.some(s=>s.erase))P.bg(x,W,H,true)}
+    if(P.bg&&P.strokes.some(s=>s.erase))P.bg(x,W,H,true);
+    if(P.sel&&P.strokes.includes(P.sel))drawRodSel(x,W,P.sel)}
   const pt=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]};
-  cv.addEventListener("pointerdown",e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);
-    if(P.rod){const[px,py]=pt(e);cur={type:"rod",x:px,y:py,a:0,d:P.rod,sx:px,sy:py};P.strokes.push(cur);redraw();return}
-    cur={pts:[pt(e)],color:P.color,w:P.erase?P.width*4:P.width,erase:P.erase};P.strokes.push(cur);redraw()});
-  cv.addEventListener("pointermove",e=>{if(!cur)return;e.preventDefault();
-    if(cur.type==="rod"){const[px,py]=pt(e),dx=px-cur.sx,dy=py-cur.sy;if(Math.hypot(dx,dy)>.03){const st=Math.PI/12;cur.a=Math.round(Math.atan2(dy,dx)/st)*st}redraw();return}
-for(const ev of (e.getCoalescedEvents?e.getCoalescedEvents():[e]))cur.pts.push(pt(ev));redraw()});
-  const end=()=>{cur=null;opts.onChange&&opts.onChange()};
+  const copy=()=>P.strokes.map(s=>s.type==="rod"?{...s}:s);
+  const save=()=>{snap=copy()};
+  const commit=()=>{if(snap&&JSON.stringify(snap)!==JSON.stringify(P.strokes)){P.hist.push(snap);if(P.hist.length>60)P.hist.shift()}snap=null};
+  const ang=(dx,dy)=>{const st=Math.PI/12;return Math.round(Math.atan2(dy,dx)/st)*st};
+  function hitRod([px,py]){for(let i=P.strokes.length-1;i>=0;i--){const s=P.strokes[i];if(s.type!=="rod")continue;
+    const g=rodGeom(s),dx=px-s.x,dy=py-s.y,u=dx*Math.cos(s.a)+dy*Math.sin(s.a),v=-dx*Math.sin(s.a)+dy*Math.cos(s.a);
+    if(Math.abs(u)<g.L/2+.02&&Math.abs(v)<g.T/2+.025)return s}return null}
+  function hitHandle([px,py]){const s=P.sel;if(!s||!P.strokes.includes(s))return false;const h=rodHandle(s);return Math.hypot(px-h[0],py-h[1])<.05}
+  cv.addEventListener("pointerdown",e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);save();const p=pt(e);
+    if(P.rod){
+      if(hitHandle(p)){cur={k:"rot",s:P.sel}}
+      else{const h=hitRod(p);
+        if(h){P.sel=h;cur={k:"move",s:h,ox:p[0]-h.x,oy:p[1]-h.y}}
+        else{const r={type:"rod",x:p[0],y:p[1],a:0,d:P.rod};P.strokes.push(r);P.sel=r;cur={k:"new",s:r,sx:p[0],sy:p[1]}}}
+      redraw();opts.onSel&&opts.onSel(P.sel);return}
+    P.sel=null;cur={pts:[p],color:P.color,w:P.erase?P.width*4:P.width,erase:P.erase};P.strokes.push(cur);redraw()});
+  cv.addEventListener("pointermove",e=>{if(!cur)return;e.preventDefault();const p=pt(e);
+    if(cur.k){const s=cur.s;
+      if(cur.k==="move"){s.x=Math.min(1,Math.max(0,p[0]-cur.ox));s.y=Math.min(1,Math.max(0,p[1]-cur.oy))}
+      else if(cur.k==="rot"){if(Math.hypot(p[0]-s.x,p[1]-s.y)>.02)s.a=ang(p[0]-s.x,p[1]-s.y)}
+      else{const dx=p[0]-cur.sx,dy=p[1]-cur.sy;if(Math.hypot(dx,dy)>.03)s.a=ang(dx,dy)}
+      redraw();return}
+    for(const ev of (e.getCoalescedEvents?e.getCoalescedEvents():[e]))cur.pts.push(pt(ev));redraw()});
+  const end=()=>{if(!cur)return;cur=null;commit();opts.onChange&&opts.onChange()};
   cv.addEventListener("pointerup",end);cv.addEventListener("pointercancel",end);
-  P.size=size;P.redraw=redraw;P.undo=()=>{P.strokes.pop();redraw()};P.clear=()=>{P.strokes=[];redraw()};
+  P.size=size;P.redraw=redraw;
+  P.undo=()=>{if(!P.hist.length)return;P.strokes=P.hist.pop();P.sel=null;redraw();opts.onSel&&opts.onSel(null)};
+  P.clear=()=>{if(!P.strokes.length)return;P.hist.push(copy());P.strokes=[];P.sel=null;redraw();opts.onSel&&opts.onSel(null)};
+  P.edit=fn=>{save();fn();commit();redraw();opts.onChange&&opts.onChange()};
+  P.reset=strokes=>{P.strokes=strokes;P.hist=[];P.sel=null;opts.onSel&&opts.onSel(null)};
   return P;
 }
 
@@ -461,8 +485,16 @@ const TPL={
 };
 /* パーマロッド（太さごとに色分け） */
 const RODS=[[8,"#f2d64b"],[10,"#f39a3d"],[12,"#e45a5a"],[14,"#e46fa8"],[16,"#9a6ad0"],[18,"#4a7fdc"],[20,"#35aec4"],[23,"#4bb36d"],[26,"#a9b83c"],[30,"#9b7550"]];
+const rodGeom=s=>({L:.15,T:.02+s.d*.0016});
+const rodHandle=s=>{const r=rodGeom(s).L/2+.05;return[s.x+Math.cos(s.a)*r,s.y+Math.sin(s.a)*r]};
+function drawRodSel(x,W,s){const g=rodGeom(s),h=rodHandle(s);
+  x.save();x.translate(s.x*W,s.y*W);x.rotate(s.a);x.strokeStyle="#b0255a";x.lineWidth=W/220;x.setLineDash([W/80,W/120]);
+  x.strokeRect(-g.L*W/2-W*.012,-g.T*W/2-W*.012,g.L*W+W*.024,g.T*W+W*.024);x.restore();
+  x.save();x.strokeStyle="#b0255a";x.lineWidth=W/300;x.beginPath();x.moveTo((s.x+Math.cos(s.a)*(g.L/2+.012))*W,(s.y+Math.sin(s.a)*(g.L/2+.012))*W);x.lineTo(h[0]*W,h[1]*W);x.stroke();
+  x.fillStyle="#fff";x.lineWidth=W/200;x.beginPath();x.arc(h[0]*W,h[1]*W,W*.022,0,7);x.fill();x.stroke();
+  x.fillStyle="#b0255a";x.font=`700 ${W*.028}px sans-serif`;x.textAlign="center";x.textBaseline="middle";x.fillText("↻",h[0]*W,h[1]*W+W*.002);x.restore()}
 function drawRod(x,W,s){
-  const col=(RODS.find(r=>r[0]===s.d)||RODS[5])[1],L=W*.15,T=W*(.02+s.d*.0016);
+  const g=rodGeom(s),col=(RODS.find(r=>r[0]===s.d)||RODS[5])[1],L=W*g.L,T=W*g.T;
   x.save();x.translate(s.x*W,s.y*W);x.rotate(s.a);
   x.fillStyle=col;x.strokeStyle="rgba(0,0,0,.55)";x.lineWidth=W/400;
   x.beginPath();x.roundRect(-L/2,-T/2,L,T,T*.35);x.fill();x.stroke();
@@ -481,23 +513,26 @@ $("dColors").innerHTML=COLORS.map((c,i)=>`<button class="sw" style="background:$
 function openDraw(){
   $("dSheet").classList.add("on");
   const cv=$("dCv");cv.style.height=Math.min(cv.parentElement.clientWidth-32,560)+"px";
-  if(!dp)dp=makePad(cv,{width:3,onChange:()=>markTpl()});
-  dStrokes={};dp.strokes=[];dp.erase=false;$("dErase").classList.remove("k");setRod(false);dp.bg=TPL[dTpl];markTpl();
+  if(!dp)dp=makePad(cv,{width:3,onChange:()=>markTpl(),onSel:onRodSel});
+  dStrokes={};dp.reset([]);dp.erase=false;$("dErase").classList.remove("k");setRod(false);dp.bg=TPL[dTpl];markTpl();
   requestAnimationFrame(()=>{cv.style.height=cv.getBoundingClientRect().width+"px";dp.size()});
 }
 $("vDraw").onclick=openDraw;
-$("dTpl").onclick=e=>{const b=e.target.closest("button");if(!b||b.dataset.t===dTpl)return;dStrokes[dTpl]=dp.strokes;dTpl=b.dataset.t;dp.strokes=dStrokes[dTpl]||[];$("dTpl").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));dp.bg=TPL[dTpl];dp.redraw();markTpl()};
+$("dTpl").onclick=e=>{const b=e.target.closest("button");if(!b||b.dataset.t===dTpl)return;dStrokes[dTpl]=dp.strokes;dTpl=b.dataset.t;dp.reset(dStrokes[dTpl]||[]);$("dTpl").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));dp.bg=TPL[dTpl];dp.redraw();markTpl()};
 $("dColors").onclick=e=>{const b=e.target.closest("button");if(!b)return;setRod(false);dp.color=b.dataset.c;dp.erase=false;$("dErase").classList.remove("k");$("dColors").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))};
 let rodSz=16;
 $("dRodSz").innerHTML=RODS.map(([d,c])=>`<button class="rz" data-d="${d}" aria-pressed="${d===rodSz}"><i style="background:${c};height:${6+d*.45}px"></i>${d}</button>`).join("");
-function setRod(on){dp.rod=on?rodSz:null;$("dRod").classList.toggle("k",on);$("dRods").hidden=!on;if(on){dp.erase=false;$("dErase").classList.remove("k")}}
+function onRodSel(s){$("dSelActs").hidden=!s;if(s){rodSz=s.d;$("dRodSz").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",+x.dataset.d===s.d))}}
+$("dRodDel").onclick=()=>{const s=dp.sel;if(!s)return;dp.edit(()=>{dp.strokes=dp.strokes.filter(x=>x!==s)});dp.sel=null;dp.redraw();onRodSel(null)};
+$("dRodDone").onclick=()=>{dp.sel=null;dp.redraw();onRodSel(null)};
+function setRod(on){dp.rod=on?rodSz:null;if(!on&&dp.sel){dp.sel=null;dp.redraw();onRodSel(null)}$("dRod").classList.toggle("k",on);$("dRods").hidden=!on;if(on){dp.erase=false;$("dErase").classList.remove("k")}}
 $("dRod").onclick=()=>setRod(!dp.rod);
-$("dRodSz").onclick=e=>{const b=e.target.closest("button");if(!b)return;rodSz=+b.dataset.d;$("dRodSz").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));setRod(true)};
+$("dRodSz").onclick=e=>{const b=e.target.closest("button");if(!b)return;rodSz=+b.dataset.d;if(dp.sel&&dp.rod){const s=dp.sel;dp.edit(()=>{s.d=rodSz})}$("dRodSz").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));setRod(true)};
 $("dThin").onclick=()=>{setRod(false);dp.width=2.5;toast("細いペン")};$("dThick").onclick=()=>{setRod(false);dp.width=7;toast("太いペン")};
 $("dErase").onclick=()=>{setRod(false);dp.erase=!dp.erase;$("dErase").classList.toggle("k",dp.erase)};
 $("dUndo").onclick=()=>{dp.undo();markTpl()};$("dClear").onclick=()=>{dp.clear();markTpl()};
 $("dCancel").onclick=()=>$("dSheet").classList.remove("on");
-$("dSave").onclick=()=>{dStrokes[dTpl]=dp.strokes;
+$("dSave").onclick=()=>{dp.sel=null;onRodSel(null);dStrokes[dTpl]=dp.strokes;
   const keys=Object.keys(TPL).filter(k=>(dStrokes[k]||[]).length);
   if(!keys.length){toast("まだ何も描かれていません");return}
   const cv=$("dCv"),cur=dTpl,S=800;
@@ -610,7 +645,7 @@ $("fab").onclick=()=>openCForm(null,$("q").value.trim());
 $("cBack").onclick=closeAll;$("cEdit").onclick=()=>openCForm(curC);
 window.addEventListener("resize",()=>{if($("dSheet").classList.contains("on")&&dp){$("dCv").style.height=$("dCv").getBoundingClientRect().width+"px";dp.size()}});
 /* ---------- 最新版の確認（ホーム画面のアプリが古いままにならないように） ---------- */
-const APP_VER="2026.12.09-3";
+const APP_VER="2026.12.09-4";
 $("ver").textContent=APP_VER;
 async function checkUpdate(){
   try{
