@@ -55,6 +55,8 @@ ul{list-style:none;margin:0;padding:0}
 .c .m{color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .c .d{text-align:end;font-size:13px;color:var(--mute);white-space:nowrap}
 .c .d b{display:block;font-size:15px;color:var(--ink)}
+.mh{font-size:13px;font-weight:700;color:var(--mute);margin:10px 4px 0;list-style:none}
+.mh:first-child{margin-top:0}
 .empty{background:var(--card);border-radius:16px;padding:26px 18px;text-align:center;color:var(--mute)}
 .empty p{margin:0 0 14px}
 .fab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));min-height:56px;border-radius:28px;padding:0 26px;background:var(--acc);color:#fff;border:0;font-weight:700;font-size:17px;box-shadow:0 8px 22px rgba(0,0,0,.22);z-index:5}
@@ -145,7 +147,7 @@ canvas{touch-action:none;display:block;background:#fff;border-radius:14px;border
     <p class="hint" id="qHint">名前を話すときは、検索欄をタップしてキーボードのマイクを押してください。</p>
   </div>
   <div class="stats"><span id="cnt"></span>
-    <select id="sort" aria-label="並び順"><option value="recent">最近来店した順</option><option value="kana">名前順</option></select></div>
+    <select id="sort" aria-label="並び順"><option value="recent">最近来店した順</option><option value="old">来店が古い順</option><option value="first">初めて来た日順</option><option value="kana">名前順</option></select></div>
   <ul id="list"></ul>
   <section class="bk" id="bk">
     <h3>バックアップ</h3>
@@ -172,6 +174,11 @@ canvas{touch-action:none;display:block;background:#fff;border-radius:14px;border
     <label for="c_name">お名前 *</label><div class="withtools" data-f="c_name"><input id="c_name" autocomplete="off"></div>
     <label for="c_kana">ふりがな（声の検索で見つけやすくなります）</label><div class="withtools" data-f="c_kana"><input id="c_kana" autocomplete="off"></div>
     <label for="c_birth">誕生日</label><input id="c_birth" type="date">
+    <div id="cfFirst">
+      <label for="c_vdate">来店日（入れ忘れたお客様は、来店した日を選ぶと来店記録も一緒に作ります）</label>
+      <div class="row2" style="margin:0"><input id="c_vdate" type="date"><button type="button" id="c_vclr" style="flex:0 0 auto;padding:0 14px">日付なし</button></div>
+      <label>その日のメニュー</label><div class="mchips" id="c_menu"></div>
+    </div>
     <label for="c_note">注意事項・お好み（アレルギー、かぶれ歴、髪質など）</label><div class="withtools" data-f="c_note"><textarea id="c_note"></textarea></div>
     <div class="row2" id="cfDelWrap" style="margin-top:28px"><button type="button" id="cfDel">このお客様を削除</button></div>
   </form>
@@ -287,12 +294,18 @@ function render(){
   const q=norm($("q").value);
   let rows=customers.map(c=>({c,last:vOf(c.id)[0]}));
   if(q)rows=rows.filter(({c})=>norm(c.name).includes(q)||norm(c.kana).includes(q));
-  if($("sort").value==="kana")rows.sort((a,b)=>(a.c.kana||a.c.name).localeCompare(b.c.kana||b.c.name,"ja"));
-  else rows.sort((a,b)=>(b.last?.date||"").localeCompare(a.last?.date||"")||(b.c.at||0)-(a.c.at||0));
+  const sm=$("sort").value;
+  rows.forEach(r=>{const vs=vOf(r.c.id);r.key=sm==="first"?(vs[vs.length-1]?.date||""):(r.last?.date||"")});
+  if(sm==="kana")rows.sort((a,b)=>(a.c.kana||a.c.name).localeCompare(b.c.kana||b.c.name,"ja"));
+  else if(sm==="recent")rows.sort((a,b)=>b.key.localeCompare(a.key)||(b.c.at||0)-(a.c.at||0));
+  else rows.sort((a,b)=>(!a.key)-(!b.key)||a.key.localeCompare(b.key)||(a.c.at||0)-(b.c.at||0));
   $("cnt").textContent=q?`「${$("q").value}」で ${rows.length}名`:`${rows.length}名`;
   if(!customers.length){$("list").innerHTML=`<li class="empty"><p>下の「＋ 新しいお客様」から登録しましょう。</p><button id="sample">お試し用のサンプルを入れる</button></li>`;$("sample").onclick=addSample;return}
   if(!rows.length){$("list").innerHTML=`<li class="empty"><p>見つかりませんでした。</p><button id="addQ" class="a">「${esc($("q").value)}」さんを新しく登録</button></li>`;$("addQ").onclick=()=>openCForm(null,$("q").value);return}
-  $("list").innerHTML=rows.map(({c,last})=>`<li class="c" data-id="${esc(c.id)}" tabindex="0">
+  let mon=null;
+  const head=r=>{if(sm==="kana")return"";const m=r.key?r.key.slice(0,7):"none";if(m===mon)return"";mon=m;
+    return`<li class="mh">${m==="none"?"来店記録なし":esc(m.slice(0,4)+"年"+(+m.slice(5))+"月")+(sm==="first"?" に初来店":"")}</li>`};
+  $("list").innerHTML=rows.map(r=>({...r,h:head(r)})).map(({c,last,h})=>`${h}<li class="c" data-id="${esc(c.id)}" tabindex="0">
     <div class="av">${esc((c.name||"?").trim().charAt(0))}</div>
     <div><div class="n">${esc(c.name)}</div><div class="m">${last?esc((last.menu||[]).join("・")||last.detail||(itemsOf(last).length?"商品購入":"記録あり")):"来店記録なし"}</div></div>
     <div class="d">${last?`<b>${esc(agoTxt(daysAgo(last.date)))}</b>${esc(fmtD(last.date))}`:""}</div></li>`).join("");
@@ -316,7 +329,7 @@ function openCustomer(id,refresh){
     <p class="big">${esc(c.name)}</p><p class="sub">${esc(c.kana||"")}</p>
     <div class="kv"><div><b class="num">${vs.length}</b><span>来店回数</span></div><div><b>${esc(agoTxt(last?daysAgo(last.date):null))}</b><span>前回来店</span></div><div><b class="num">${total?total.toLocaleString():"—"}</b><span>累計(円)</span></div></div>
     ${c.note?`<div class="warn"><small>注意事項・お好み</small>${esc(c.note)}</div>`:""}
-    <div class="row2"><button class="a" id="vNew">＋ 今日の来店を記録</button>${last?`<button id="vCopy">前回をコピー</button>`:""}</div>
+    <div class="row2"><button class="a" id="vNew">＋ 来店を記録</button>${last?`<button id="vCopy">前回をコピー</button>`:""}</div>
     ${c.birth?`<div class="info"><div><span>誕生日</span>${esc(fmtD(c.birth).replace(/^\d+年/,""))}</div></div>`:""}
     ${buys.length?`<h3>商品購入履歴</h3><ul class="buy">${buys.map(x=>`<li><span class="bd">${esc(fmtD(x.date))}</span><span>${esc(x.name)}${(+x.qty||1)>1?" ×"+(+x.qty):""}</span><span class="bp num">${x.price?((+x.price)*(+x.qty||1)).toLocaleString()+"円":""}</span></li>`).join("")}<li class="sum"><span></span><span>合計 ${buys.length}点</span><span class="num">${buyTotal.toLocaleString()}円</span></li></ul>`:""}
     <h3>来店記録</h3>
@@ -348,6 +361,7 @@ $("cBody").addEventListener("click",e=>{
 function openCForm(id,preset){
   editC=id;const c=id?customers.find(x=>x.id===id):{};
   $("c_name").value=c.name||preset||"";$("c_kana").value=c.kana||"";$("c_birth").value=c.birth||"";$("c_note").value=c.note||"";
+  $("cfFirst").style.display=id?"none":"";$("c_vdate").value="";$("c_menu").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed","false"));
   $("cfTitle").textContent=id?"お客様情報の編集":"新しいお客様";$("cfDelWrap").style.display=id?"":"none";
   $("cfSheet").classList.add("on");$("cfSheet").scrollTop=0;
 }
@@ -357,7 +371,11 @@ async function saveC(){
   const id=editC||uid();
   const doc={...base,name,kana:$("c_kana").value.trim(),birth:$("c_birth").value,note:$("c_note").value.trim()};delete doc.id;
   $("cfSave").disabled=true;
-  try{await putDoc(id,doc);$("cfSheet").classList.remove("on");$("q").value="";render();openCustomer(id)}catch(e){}
+  const vd=editC?"":$("c_vdate").value,vm=[...$("c_menu").querySelectorAll('[aria-pressed="true"]')].map(b=>b.dataset.m);
+  try{await putDoc(id,doc);
+    if(vd)await putDoc(uid(),{kind:"visit",cid:id,date:vd,menu:vm,detail:"",drug:"",result:"",next:"",price:0,items:[],imgs:[],at:Date.now()});
+    if(vd)toast(fmtD(vd)+"の来店記録も作りました");
+    $("cfSheet").classList.remove("on");$("q").value="";render();openCustomer(id)}catch(e){}
   $("cfSave").disabled=false;
 }
 $("cfSave").onclick=saveC;$("cfForm").onsubmit=e=>{e.preventDefault();saveC()};
@@ -367,6 +385,9 @@ $("cfDel").onclick=()=>{const c=customers.find(x=>x.id===editC);if(!c)return;
     for(const v of vOf(c.id)){for(const i of v.imgs||[])await delDoc(i);await delDoc(v.id)}
     await delDoc(c.id);closeAll();toast("削除しました")})};
 
+$("c_vclr").onclick=()=>{$("c_vdate").value=""};
+$("c_menu").innerHTML=MENUS.map(m=>`<button type="button" aria-pressed="false" data-m="${m}">${m}</button>`).join("");
+$("c_menu").onclick=e=>{const b=e.target.closest("button");if(b){b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true");if(!$("c_vdate").value)$("c_vdate").value=today()}};
 /* ---------- 来店記録フォーム ---------- */
 $("v_menu").innerHTML=MENUS.map(m=>`<button type="button" aria-pressed="false" data-m="${m}">${m}</button>`).join("");
 $("v_menu").onclick=e=>{const b=e.target.closest("button");if(b)b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true")};
@@ -645,7 +666,7 @@ $("fab").onclick=()=>openCForm(null,$("q").value.trim());
 $("cBack").onclick=closeAll;$("cEdit").onclick=()=>openCForm(curC);
 window.addEventListener("resize",()=>{if($("dSheet").classList.contains("on")&&dp){$("dCv").style.height=$("dCv").getBoundingClientRect().width+"px";dp.size()}});
 /* ---------- 最新版の確認（ホーム画面のアプリが古いままにならないように） ---------- */
-const APP_VER="2026.12.09-6";
+const APP_VER="2026.12.11-1";
 $("ver").textContent=APP_VER;
 async function checkUpdate(){
   try{
